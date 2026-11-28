@@ -8794,6 +8794,7 @@ function fsSkiEngine(){
   const MOVES = [[1,0],[2,1],[1,1],[1,2],[0,1],[-1,2],[-1,1],[-2,1],[-1,0],[-2,-1],[-1,-1],[-1,-2],[0,-1],[1,-2],[1,-1],[2,-1]]; // im Kreis
   const V = 4000 / 3600, UP = 400 / 3600; // m/s waagrecht, Hm/s im Aufstieg
   function slopePen(s){ return s < 30 ? 1 : s < 35 ? 1.3 : s < 40 ? 3 : s < 45 ? 10 : 40; } // bis 30° normal begehbar
+  function slopePenDirect(s){ return s < 35 ? 1 : s < 40 ? 1.3 : s < 45 ? 2.5 : s < 48 ? 8 : 40; } // «Direkter rechnen»: steile Hänge in Kauf nehmen (markiert), Fels bleibt teuer
   function solve(job){
     const w = job.w, h = job.h, e = job.e, cell = job.cell, n = w * h;
     // Steilheit (Horn) in Grad
@@ -8863,8 +8864,9 @@ function fsSkiEngine(){
           if(gr < -1.0) pen *= 60;                                 // Linie selbst steiler als 45°: Absturz
           tc = 0; // keine Richtung im Zustand: ruhige Linie über das Glätten
         }else{
-          t = dz >= 0 ? L / V + dz / UP : L / (V * 1.6);
-          pen = slopePen(Math.max(si, sl[j]));
+          // Gegenabstieg im Aufstieg: verlorene Höhe kostet wie Aufstieg (sonst lohnten grosse Bögen hinunter und wieder hinauf)
+          t = dz >= 0 ? L / V + dz / UP : L / (V * 1.6) + (-dz) / UP;
+          pen = job.direct ? slopePenDirect(Math.max(si, sl[j])) : slopePen(Math.max(si, sl[j]));
           if(job.mul) pen *= job.mul[j];                   // Bereiche: meiden teuer, bevorzugen günstiger
           if(gr > 0.31) pen *= 1 + (gr - 0.31) * 45;      // Spur steiler als etwa 17°: rasch teuer
           if(gr > 0.42) pen *= 6;                          // kaum mehr mit Fellen: Stapfen
@@ -8950,7 +8952,7 @@ async function fsSkiRoute(waypoints, opts){
     const grid = await fsElevGrid(z, box.x0, box.y0, box.w, box.h);
     if(!grid.swiss) swissAll = false;
     const cl = (v, n)=> Math.max(0, Math.min(n - 1, v));
-    const job = {e: grid.e, w: box.w, h: box.h, cell: box.mpp, mul: fsAreaMul(opts && opts.areas, box, z), down: (opts && opts.down) ? (opts.down === true ? 'direct' : opts.down) : false,
+    const job = {e: grid.e, w: box.w, h: box.h, cell: box.mpp, mul: fsAreaMul(opts && opts.areas, box, z), down: (opts && opts.down) ? (opts.down === true ? 'direct' : opts.down) : false, direct: !!(opts && opts.direct),
       sx: cl(Math.floor(PX(a[1], z)) - box.x0, box.w), sy: cl(Math.floor(PY(a[0], z)) - box.y0, box.h),
       tx: cl(Math.floor(PX(b[1], z)) - box.x0, box.w), ty: cl(Math.floor(PY(b[0], z)) - box.y0, box.h)};
     const out = await fsSkiSolve(job);
@@ -8982,7 +8984,8 @@ async function fsSkiRoute(waypoints, opts){
     profile.push({distM: distanceM, eleM: eles[i]});
   }
   const sm = fsSmoothTrack(coords, slopes, opts && opts.down ? 9 : undefined); // Abfahrt: ohne Richtung gesucht, darum stärker glätten
-  return {coords: sm.coords, distanceM, durationS, ascentM, descentM, elevationProfile: profile, slopes: sm.slopes, over30M: over30, over35M: over35, maxSlope, stapfenHm: stapfen, kehren, down: !!(opts && opts.down), source: 'ski', swiss: swissAll};
+  let luftM = 0; for(let k = 1; k < waypoints.length; k++) luftM += fsRcHav(waypoints[k - 1], waypoints[k]);
+  return {luftM, coords: sm.coords, distanceM, durationS, ascentM, descentM, elevationProfile: profile, slopes: sm.slopes, over30M: over30, over35M: over35, maxSlope, stapfenHm: stapfen, kehren, down: !!(opts && opts.down), source: 'ski', swiss: swissAll};
 }
 // Spur glätten: Rasterstufen weg (vereinfachen auf tol m), dann Ecken runden (Chaikin); Steilheit je Punkt mitführen
 function fsSmoothTrack(coords, slopes, tol){
@@ -12466,9 +12469,12 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       const down = m === 'ski' && drawSkiDown(sg);
       const first = down && sg && !sg.variant; // neue Abfahrt: Direkt zuerst, die anderen danach im Hintergrund
       if(first) sg.variant = 'direct';
-      const r = m === 'ski' ? await fsSkiRoute([a, b], {areas: drawAreasRead(), down: down ? (sg && sg.variant) || 'direct' : false}) : await fetchCalculatedRoute([a, b]);
+      const r = m === 'ski' ? await fsSkiRoute([a, b], {areas: drawAreasRead(), down: down ? (sg && sg.variant) || 'direct' : false, direct: !down && !!(sg && sg.direct)}) : await fetchCalculatedRoute([a, b]);
       const c = drawFitEnds(r, a, b, m === 'ski' ? sg : null);
       if(sg && m !== 'ski'){ sg.steep = null; sg.slopes = null; }
+      // Aufstieg mit grossem Umweg (z. B. um einen Hang über 35° herum): Schild am Abschnitt, «Direkter rechnen» nimmt das Steile in Kauf
+      if(sg) sg._detour = (m === 'ski' && !down && !sg.direct && r && r.luftM > 300 && r.distanceM > r.luftM * 1.6) ? Math.round((r.distanceM - r.luftM) / 100) / 10 : null;
+      if(m === 'ski' && !down && sg && sg.direct && r && r.over35M > 15) showToast('Direkter: etwa ' + Math.round(r.over35M / 10) * 10 + ' m steiler als 35° – rot markiert. Selbst beurteilen.', true);
       if(down && r && r.over35M > 15) showToast('Achtung: etwa ' + Math.round(r.over35M / 10) * 10 + ' m steiler als 35° (bis ' + Math.round(r.maxSlope) + '°) – markiert. Selbst beurteilen.', true);
       if(first) setTimeout(()=>{ if(sg.coords.length > 2) drawDescentAlts(sg, true).catch(()=>{}); }, 0);
       return c;
@@ -12716,9 +12722,15 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
             FL.popup().setLatLng(e.latlng).setContent(drawSegMenu(k, e.latlng)).openOn(map);
           });
           // Abschnitt wird gerechnet bzw. konnte nicht gerechnet werden: Schild in der Mitte
-          if(sg._calc || sg._err){
+          if(sg._calc || sg._err || (sg._detour && sg.mode === 'ski')){
             const c = sg.coords, mid = c.length > 2 ? c[Math.floor(c.length / 2)] : [(c[0][0] + c[c.length - 1][0]) / 2, (c[0][1] + c[c.length - 1][1]) / 2];
-            const html = sg._calc ? '<div class="fs-seg-calc"><i></i>' + (sg._calcLabel || 'rechnet …') + '</div>' : '<div class="fs-seg-calc err">' + esc(sg._err) + '</div>';
+            const html = sg._calc ? '<div class="fs-seg-calc"><i></i>' + (sg._calcLabel || 'rechnet …') + '</div>' : sg._err ? '<div class="fs-seg-calc err">' + esc(sg._err) + '</div>'
+              : '<div class="fs-seg-calc detour">Umweg +' + String(sg._detour) + ' km · <b>Direkter rechnen</b></div>';
+            if(!sg._calc && !sg._err && sg._detour){
+              const mk2 = FL.marker(mid, {icon: FL.divIcon({className: 'fs-dl-tag-icon', html, iconSize: [0, 0]})}).addTo(lineLayer);
+              mk2.on('click', (e)=>{ FL.DomEvent.stopPropagation(e); pushUndo(); sg.direct = true; sg._detour = null; drawRecompute([k]); });
+              return;
+            }
             const mk = FL.marker(mid, {icon: FL.divIcon({className: 'fs-dl-tag-icon', html, iconSize: [0, 0]})}).addTo(lineLayer);
             if(sg._err) mk.on('click', (e)=>{ FL.DomEvent.stopPropagation(e); FL.popup().setLatLng(mid).setContent(drawSegMenu(k, FL.latLng ? FL.latLng(mid[0], mid[1]) : mid)).openOn(map); });
           }
@@ -12935,6 +12947,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
         drawRecompute([k]);
       }));
       wrap.appendChild(seg);
+      if(sg.mode === 'ski' && !drawSkiDown(sg)) wrap.appendChild(gpxBtn(sg.direct ? 'Wieder Hänge über 35° meiden' : 'Direkter rechnen (steile Hänge in Kauf nehmen)', 'secondary', ()=>{ pushUndo(); map.closePopup(); sg.direct = !sg.direct; sg._detour = null; drawRecompute([k]); }));
       if(sg.mode === 'ski' && drawSkiDown(sg)) wrap.appendChild(gpxBtn('Andere Abfahrtslinie wählen' + (sg.variant ? ' (jetzt: ' + (FS_DL_VARIANTS.find(v=> v.k === sg.variant) || {}).label + ')' : ''), 'secondary', ()=>{ map.closePopup(); showToast('Andere Abfahrtslinien werden gerechnet …'); drawDescentAlts(sg).catch(()=>{}); }));
       if(sg.mode === 'ski'){
         const dn = drawSkiDown(sg);
