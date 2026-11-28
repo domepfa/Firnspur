@@ -73,7 +73,8 @@ aus anderen Apps übernehmen.
   `pm` = Art je Abschnitt s/w/g, übernommene Stücke als gerade Teile) und «GPX»; die Linie bleibt dabei auf der Karte sichtbar (`fsPlanPreview`).
 - Rechnungen im Planer/Zeichnen: «Auf Wegen» rechnet über das swisstopo-Wegnetz (`fsrRoute`, sonst openrouteservice); «Skitour (weglos)»
   rechnet auf dem Gerät eine Aufstiegsspur mit Spitzkehren aus dem Höhenmodell (`fsSkiRoute`: Raster über `fsElevGrid` aus dem
-  swisstopo-Gelände, Suche `fsSkiEngine` im Web Worker; Spur höchstens etwa 17° steil, Hänge bis 30° normal, 30–35° leicht, ab 35° stark gemieden, kleine Richtungswechsel kosten etwas; Linie geglättet (`fsSmoothTrack`); Linie nach
+  swisstopo-Gelände, Suche `fsSkiEngine` im Web Worker; Spur höchstens etwa 17° steil, Hänge bis 30° normal, 30–35° leicht, ab 35° stark gemieden, kleine Richtungswechsel kosten etwas; Gegenabstieg im Aufstieg kostet wie Aufstieg; Linie geglättet (`fsSmoothTrack`);
+  Umweg (Spur > 1.6 × Luftlinie): Schild «Umweg +… km · Direkter rechnen» am Abschnitt (`sg._detour`), dann `sg.direct` (`job.direct`, `slopePenDirect`: steile Hänge in Kauf, rot markiert), auch im Abschnitt-Menü umschaltbar; Linie nach
   Steilheit gefärbt, `FS_SKI_CLASSES`). Ein Vorschlag aus dem Gelände, keine Lawinenbeurteilung – so steht es auch im Planer.
   Abfahrt (Route der Art Abfahrt/Abstieg, «Skispur ↓», pro Abschnitt umstellbar `sg.dir`): «Direkt» sofort, danach Moderat/Flach im Hintergrund als Schilder auf der Karte
   (`drawDescentAlts`, `FS_DL_VARIANTS`, Schild mit «… m über 35°», antippen = übernehmen, ✕ = behalten): Direkt (Steiles bleibt), Moderat (meidet über 35°), Flach (meidet über 30°); Felsabbrüche (≥ 48°, Linie > 45°) immer tabu; ohne Spitzkehren

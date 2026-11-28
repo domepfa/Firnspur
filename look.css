@@ -3268,7 +3268,7 @@ svg.fs-wxi{ fill:none; stroke:none; }
 
 /* ===== Hütte: Zustiege (Linie übernehmen, Jahreszeit) ===== */
 /* Linien-Modus im Karten-Editor: Punkte nicht antippbar, damit der Tipp einen Linienpunkt setzt (Ziehpunkte bleiben) */
-.fs-ed-mode-line .maplibregl-marker:not(:has(.fs-gpx-v, .fs-draw-mid, .fs-dl-tag, .fs-dl-more, .fs-seg-calc.err)){ pointer-events:none; }
+.fs-ed-mode-line .maplibregl-marker:not(:has(.fs-gpx-v, .fs-draw-mid, .fs-dl-tag, .fs-dl-more, .fs-seg-calc.err, .fs-seg-calc.detour)){ pointer-events:none; }
 .fs-ar-season{ display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:var(--ink-soft); white-space:nowrap; }
 .fs-ar-season::before{ content:''; width:10px; height:10px; border-radius:50%; background:var(--c); }
 .fs-hut-line-hint{ display:grid; grid-template-columns:auto 1fr; gap:8px 10px; align-items:center; margin-top:10px; padding:12px; border:1.5px dashed var(--line); border-radius:12px; font-size:13.5px; color:var(--ink); }
@@ -3737,3 +3737,5 @@ html.fs-dark img.fs-img-err{ filter:invert(.88) hue-rotate(180deg); }
 .fs-tz-mark{ display:flex; flex-direction:column; align-items:center; pointer-events:none; }
 .fs-tz-mark span{ order:-1; margin-bottom:4px; padding:3px 9px; border-radius:999px; background:var(--paper); color:var(--ink); font-size:12.5px; font-weight:800; box-shadow:0 1px 5px rgba(15,30,39,.3); white-space:nowrap; }
 .fs-tz-mark i{ width:18px; height:18px; border-radius:50%; background:var(--ice-deep); border:3px solid #fff; box-shadow:0 1px 6px rgba(15,30,39,.4); }
+.fs-seg-calc.detour{ color:var(--ink); border-color:var(--ice-deep); pointer-events:auto; cursor:pointer; min-height:44px; box-sizing:border-box; }
+.fs-seg-calc.detour b{ color:var(--ice-deep); }
