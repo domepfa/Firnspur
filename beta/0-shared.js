@@ -11838,17 +11838,17 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
     finishBtn.type = 'button'; finishBtn.className = 'btn secondary'; finishBtn.style.cssText = 'font-size:12.5px; padding:6px 12px;';
     finishBtn.textContent = '✓ Linie fertig';
     // Verbinden als: Skispur / Wanderweg / Gerade (gilt für neue Abschnitte)
-    let drawConnect = (()=>{ let v = null; try{ v = localStorage.getItem('fs-draw-connect'); }catch(e){} if(v === 'weg' && fsAppKey() === 'firnspur') v = 'ski'; return ['ski', 'weg', 'gerade'].indexOf(v) >= 0 ? v : (fsAppKey() === 'wandern' ? 'weg' : 'ski'); })(); // Skitour: kein Wanderweg
+    let drawConnect = (()=>{ let v = null; try{ v = localStorage.getItem('fs-draw-connect'); }catch(e){} if(v === 'weg' && fsAppKey() === 'firnspur') v = 'ski'; if(v === 'ski' && fsAppKey() === 'wandern') v = 'weg'; return ['ski', 'weg', 'gerade'].indexOf(v) >= 0 ? v : (fsAppKey() === 'wandern' ? 'weg' : 'ski'); })(); // Skitour: kein Wanderweg
     let drawSegs = (manualTrackHidden && manualTrackHidden._drawSegs) || null;
     const connectRow = document.createElement('div');
     connectRow.className = 'fs-draw-connect';
     const paintConnect = ()=>{
       connectRow.innerHTML = '<div class="fs-draw-connect-l">Verbinden als</div><div class="fs-draw-seg" role="group" aria-label="Verbinden als">'
-        + [['ski', 'snow', (typeof drawRouteTypeKnown === 'function' && drawRouteTypeKnown()) ? (drawRouteIsDown() ? 'Abfahrtslinie' : 'Aufstiegsspur') : 'Skispur'], ['weg', 'walk', 'Wanderweg'], ['gerade', 'ruler', 'Gerade']].filter(x=> !(x[0] === 'weg' && fsAppKey() === 'firnspur')).map(([k, ic, l])=> `<button type="button" data-connect="${k}" aria-pressed="${drawConnect === k}" class="${drawConnect === k ? 'on' : ''}">${fsIconHtml(ic)}${l}</button>`).join('') + '</div>'
+        + [['ski', 'snow', (typeof drawRouteTypeKnown === 'function' && drawRouteTypeKnown()) ? (drawRouteIsDown() ? 'Abfahrtslinie' : 'Aufstiegsspur') : 'Skispur'], ['weg', 'walk', 'Wanderweg'], ['gerade', 'ruler', 'Gerade']].filter(x=> !((x[0] === 'weg' && fsAppKey() === 'firnspur') || (x[0] === 'ski' && fsAppKey() === 'wandern'))).map(([k, ic, l])=> `<button type="button" data-connect="${k}" aria-pressed="${drawConnect === k}" class="${drawConnect === k ? 'on' : ''}">${fsIconHtml(ic)}${l}</button>`).join('') + '</div>'
         + '<div class="fs-draw-hint">Tippen: nächster Punkt · Kreis in der Mitte eines Abschnitts ziehen: nur diesen Teil umlenken</div>';
       connectRow.querySelectorAll('[data-connect]').forEach(b=> b.addEventListener('click', ()=>{ drawConnect = b.getAttribute('data-connect'); try{ localStorage.setItem('fs-draw-connect', drawConnect); }catch(e){} paintConnect(); drawConnectApplyAsk(); }));
       if(typeof quickConnect !== 'undefined' && quickConnect){
-        quickConnect.innerHTML = [['ski', 'snow', 'Gelände'], ['weg', 'walk', 'Weg'], ['gerade', 'ruler', 'Gerade']].filter(x=> !(x[0] === 'weg' && fsAppKey() === 'firnspur')).map(([k, ic, l])=> `<button type="button" data-connect="${k}" aria-pressed="${drawConnect === k}" class="${drawConnect === k ? 'on' : ''}">${fsIconHtml(ic)}${l}</button>`).join('');
+        quickConnect.innerHTML = [['ski', 'snow', 'Gelände'], ['weg', 'walk', 'Weg'], ['gerade', 'ruler', 'Gerade']].filter(x=> !((x[0] === 'weg' && fsAppKey() === 'firnspur') || (x[0] === 'ski' && fsAppKey() === 'wandern'))).map(([k, ic, l])=> `<button type="button" data-connect="${k}" aria-pressed="${drawConnect === k}" class="${drawConnect === k ? 'on' : ''}">${fsIconHtml(ic)}${l}</button>`).join('');
         quickConnect.querySelectorAll('[data-connect]').forEach(b=> b.addEventListener('click', ()=>{ drawConnect = b.getAttribute('data-connect'); try{ localStorage.setItem('fs-draw-connect', drawConnect); }catch(e){} paintConnect(); drawConnectApplyAsk(); }));
       }
       if(typeof quickArt !== 'undefined' && quickArt){
@@ -12955,7 +12955,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       wrap.appendChild(h);
       const seg = document.createElement('div');
       seg.className = 'fs-draw-seg';
-      seg.innerHTML = [['ski', 'snow', 'Skispur'], ['weg', 'walk', 'Wanderweg'], ['gerade', 'ruler', 'Gerade']].filter(x=> !(x[0] === 'weg' && fsAppKey() === 'firnspur')).map(([m, ic, l])=> `<button type="button" data-m="${m}" class="${sg.mode === m ? 'on' : ''}" aria-pressed="${sg.mode === m}">${fsIconHtml(ic)}${l}</button>`).join('');
+      seg.innerHTML = [['ski', 'snow', 'Skispur'], ['weg', 'walk', 'Wanderweg'], ['gerade', 'ruler', 'Gerade']].filter(x=> !((x[0] === 'weg' && fsAppKey() === 'firnspur') || (x[0] === 'ski' && fsAppKey() === 'wandern'))).map(([m, ic, l])=> `<button type="button" data-m="${m}" class="${sg.mode === m ? 'on' : ''}" aria-pressed="${sg.mode === m}">${fsIconHtml(ic)}${l}</button>`).join('');
       seg.querySelectorAll('[data-m]').forEach(b=> b.addEventListener('click', (e)=>{
         e.stopPropagation();
         const m = b.getAttribute('data-m');
