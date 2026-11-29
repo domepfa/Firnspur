@@ -11166,7 +11166,7 @@ const FS_ROUTE_TYPES = {
   abstieg:  {label:'Abstieg', color:'#D9730D'}
 };
 // Zeichnen: Aussehen eines Abschnitts nach Art (Skispur, Wanderweg, Gerade) – Farbe und Strichart, nicht Farbe allein
-const FS_DRAW_STYLE = {ski: {color: '#1565C0'}, weg: {color: '#2F7D4A', dash: '1,7'}, gerade: {color: '#1565C0', dash: '8,6'}, folgen: {color: '#7A3E9E'}, fest: {color: '#1565C0'}};
+const FS_DRAW_STYLE = {ski: {color: '#1565C0'}, weg: {color: '#2F7D4A'}, gerade: {color: '#1565C0', dash: '8,6'}, folgen: {color: '#7A3E9E'}, fest: {color: '#1565C0'}};
 const FS_ROUTE_TYPE_ORDER = ['aufstieg','aufab','abfahrt','abstieg','variante','zustieg'];
 function fsRouteTypesOn(){ return true; } // alle Apps (Skitour, Hochtour/Klettern, Wandern)
 // Bezeichnung einer Routenart – abgefahren wird nur in der Skitour-App, sonst geht man ab
@@ -11846,10 +11846,10 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       connectRow.innerHTML = '<div class="fs-draw-connect-l">Verbinden als</div><div class="fs-draw-seg" role="group" aria-label="Verbinden als">'
         + [['ski', 'snow', (typeof drawRouteTypeKnown === 'function' && drawRouteTypeKnown()) ? (drawRouteIsDown() ? 'Abfahrtslinie' : 'Aufstiegsspur') : 'Skispur'], ['weg', 'walk', 'Wanderweg'], ['gerade', 'ruler', 'Gerade']].filter(x=> !(x[0] === 'weg' && fsAppKey() === 'firnspur')).map(([k, ic, l])=> `<button type="button" data-connect="${k}" aria-pressed="${drawConnect === k}" class="${drawConnect === k ? 'on' : ''}">${fsIconHtml(ic)}${l}</button>`).join('') + '</div>'
         + '<div class="fs-draw-hint">Tippen: nächster Punkt · Kreis in der Mitte eines Abschnitts ziehen: nur diesen Teil umlenken</div>';
-      connectRow.querySelectorAll('[data-connect]').forEach(b=> b.addEventListener('click', ()=>{ drawConnect = b.getAttribute('data-connect'); try{ localStorage.setItem('fs-draw-connect', drawConnect); }catch(e){} paintConnect(); }));
+      connectRow.querySelectorAll('[data-connect]').forEach(b=> b.addEventListener('click', ()=>{ drawConnect = b.getAttribute('data-connect'); try{ localStorage.setItem('fs-draw-connect', drawConnect); }catch(e){} paintConnect(); drawConnectApplyAsk(); }));
       if(typeof quickConnect !== 'undefined' && quickConnect){
         quickConnect.innerHTML = [['ski', 'snow', 'Gelände'], ['weg', 'walk', 'Weg'], ['gerade', 'ruler', 'Gerade']].filter(x=> !(x[0] === 'weg' && fsAppKey() === 'firnspur')).map(([k, ic, l])=> `<button type="button" data-connect="${k}" aria-pressed="${drawConnect === k}" class="${drawConnect === k ? 'on' : ''}">${fsIconHtml(ic)}${l}</button>`).join('');
-        quickConnect.querySelectorAll('[data-connect]').forEach(b=> b.addEventListener('click', ()=>{ drawConnect = b.getAttribute('data-connect'); try{ localStorage.setItem('fs-draw-connect', drawConnect); }catch(e){} paintConnect(); }));
+        quickConnect.querySelectorAll('[data-connect]').forEach(b=> b.addEventListener('click', ()=>{ drawConnect = b.getAttribute('data-connect'); try{ localStorage.setItem('fs-draw-connect', drawConnect); }catch(e){} paintConnect(); drawConnectApplyAsk(); }));
       }
       if(typeof quickArt !== 'undefined' && quickArt){
         const m = fsRouteMetaGet(quickMk) || {}, downK = fsAppKey() === 'firnspur' ? 'abfahrt' : 'abstieg', isDown = m.type === 'abfahrt' || m.type === 'abstieg';
@@ -11861,6 +11861,19 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
           const sel = lineActionsRow.querySelector('.fs-ed-meta-type'); if(sel) sel.value = v;
         }));
       }
+    };
+    // Art umgestellt: bisherige gerechnete/gerade Abschnitte auf Wunsch gleich mit umrechnen
+    var drawConnectApplyAsk = ()=>{
+      try{
+        if(typeof drawSegs === 'undefined' || !drawSegs || !drawSegs.length || drawConnect === 'gerade') return;
+        const idx = []; drawSegs.forEach((sg, i)=>{ if(sg.mode !== drawConnect && (sg.mode === 'ski' || sg.mode === 'weg' || sg.mode === 'gerade')) idx.push(i); });
+        if(!idx.length) return;
+        const lbl = drawConnect === 'weg' ? 'auf Wegen' : 'im Gelände (Skispur)';
+        if(!confirm('Bisherige Abschnitte auch ' + lbl + ' rechnen? (' + idx.length + (idx.length === 1 ? ' Abschnitt)' : ' Abschnitte)'))) return;
+        pushUndo();
+        idx.forEach(i=>{ drawSegs[i].mode = drawConnect; drawSegs[i].variant = null; drawSegs[i].direct = false; });
+        drawRecompute(idx);
+      }catch(e){}
     };
     paintConnect();
     { const mk = edNext.meta || (edPickCtx ? (drawEditAltId ? 'alt:' + drawEditAltId : 'manual') : null); const mr = isFullscreen && mk ? fsEdMetaRowEl(mk) : null; if(mr) lineActionsRow.appendChild(mr); }
@@ -12469,7 +12482,9 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       const down = m === 'ski' && drawSkiDown(sg);
       const first = down && sg && !sg.variant; // neue Abfahrt: Direkt zuerst, die anderen danach im Hintergrund
       if(first) sg.variant = 'direct';
-      const r = m === 'ski' ? await fsSkiRoute([a, b], {areas: drawAreasRead(), down: down ? (sg && sg.variant) || 'direct' : false, direct: !down && !!(sg && sg.direct)}) : await fetchCalculatedRoute([a, b]);
+      const r = m === 'ski' ? await fsSkiRoute([a, b], {areas: drawAreasRead(), down: down ? (sg && sg.variant) || 'direct' : false, direct: !down && !!(sg && sg.direct)}) : await fetchCalculatedRoute([a, b], {snapM: 80});
+      // Weg: Punkte nahe am Weg liegen danach genau auf dem Weg (keine Abstecher zum angetippten Punkt)
+      if(m === 'weg' && r){ if(r.snapA) a = r.snapA; if(r.snapB) b = r.snapB; }
       const c = drawFitEnds(r, a, b, m === 'ski' ? sg : null);
       if(sg && m !== 'ski'){ sg.steep = null; sg.slopes = null; }
       // Aufstieg mit grossem Umweg (z. B. um einen Hang über 35° herum): Schild am Abschnitt, «Direkter rechnen» nimmt das Steile in Kauf
@@ -12491,7 +12506,12 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
         const sg = drawSegs[i];
         if(!sg) continue;
         const a = sg.coords[0], b = sg.coords[sg.coords.length - 1], g = sg._gen = (sg._gen || 0) + 1;
-        try{ const c = await drawCompute(sg.mode, a, b, sg); if(sg._gen === g){ sg.coords = c; sg._calc = false; } } // nur das Neueste übernehmen
+        try{ const c = await drawCompute(sg.mode, a, b, sg); if(sg._gen === g){ sg.coords = c; sg._calc = false;
+            // eingerasteter Anker: Nachbar-Abschnitte am selben Punkt anschliessen
+            const ip = drawSegs.indexOf(sg), pv = drawSegs[ip - 1], nx = drawSegs[ip + 1];
+            if(pv && pv.coords.length){ pv.coords[pv.coords.length - 1] = c[0]; }
+            if(nx && nx.coords.length){ nx.coords[0] = c[c.length - 1]; }
+          } } // nur das Neueste übernehmen
         catch(e){ if(sg._gen === g){ sg._calc = false; sg.mode = 'gerade'; sg.coords = [a, b]; sg._err = (navigator.onLine === false ? 'Ohne Netz' : (e && /keine Route/.test(e.message || '') ? 'Keine Spur gefunden' : 'Nicht gerechnet')) + ' – gerade Linie'; showToast(sg._err + '. Abschnitt antippen zum Ändern.', true); } }
         if(sg._gen === g){ manualTrack = drawJoin(drawSegs); redrawLine(); }
       }
@@ -13987,7 +14007,8 @@ function fsrHikeSeconds(distM, up, down){
   const h = distM / 4000, v = up / 300 + down / 500;
   return (Math.max(h, v) + Math.min(h, v) / 2) * 3600;
 }
-async function fsrRoute(waypoints){
+async function fsrRoute(waypoints, opts){
+  const snapM = opts && opts.snapM || 0; // Punkte bis snapM neben dem Weg werden auf den Weg gesetzt (wie maps.me/Google)
   const lats = waypoints.map(w=> w[0]), lons = waypoints.map(w=> w[1]);
   let minLat = Math.min(...lats), maxLat = Math.max(...lats), minLon = Math.min(...lons), maxLon = Math.max(...lons);
   const spanM = Math.max((maxLat - minLat) * 111320, (maxLon - minLon) * 111320 * Math.cos(minLat * Math.PI / 180));
@@ -13999,29 +14020,32 @@ async function fsrRoute(waypoints){
     const att = waypoints.map(w=> fsrAttach(G, w[0], w[1]));
     if(att.some(a=> !a)){ lastErr = new Error('Ein Punkt liegt zu weit weg von einem Weg.'); break; }
     let coords = [], ok = true;
-    if(att[0].offM > 3) coords.push(att[0].tap); // angetippter Punkt etwas neben dem Weg
+    const nodeLL = n=> [fsrY2Lat(G.nodes[n][1] / FSR_EXT), fsrX2Lon(G.nodes[n][0] / FSR_EXT)];
+    const snapA = snapM && att[0].offM <= snapM ? nodeLL(att[0].node) : null, snapB = snapM && att[att.length - 1].offM <= snapM ? nodeLL(att[att.length - 1].node) : null;
+    if(att[0].offM > 3 && !snapA) coords.push(att[0].tap); // angetippter Punkt etwas neben dem Weg
     for(let i = 0; i + 1 < att.length; i++){
       const path = fsrDijkstra(G, att[i].node, att[i + 1].node);
       if(!path){ ok = false; break; }
       const seg = path.map(n=> [fsrY2Lat(G.nodes[n][1] / FSR_EXT), fsrX2Lon(G.nodes[n][0] / FSR_EXT)]);
       coords = coords.concat(i === 0 ? seg : seg.slice(1)); // Etappen teilen sich den Zwischenpunkt
     }
-    if(ok && att[att.length - 1].offM > 3) coords.push(att[att.length - 1].tap);
+    if(ok && att[att.length - 1].offM > 3 && !snapB) coords.push(att[att.length - 1].tap);
     if(!ok){ lastErr = new Error('Kein durchgehender Weg im swisstopo-Wegnetz gefunden.'); continue; }
     coords = coords.map(c=> [Math.round(c[0] * 1e6) / 1e6, Math.round(c[1] * 1e6) / 1e6]);
     let distanceM = 0; for(let i = 1; i < coords.length; i++) distanceM += haversineMeters(coords[i-1][0], coords[i-1][1], coords[i][0], coords[i][1]);
     let ascentM = null, descentM = null, elevationProfile = null;
     try{ const e = await fsrElevation(coords); ascentM = e.up; descentM = e.down; elevationProfile = e.profile; }catch(e){}
-    return {coords, distanceM, durationS: fsrHikeSeconds(distanceM, ascentM || 0, descentM || 0), ascentM, descentM, elevationProfile, source:'swisstopo'};
+    return {coords, distanceM, durationS: fsrHikeSeconds(distanceM, ascentM || 0, descentM || 0), ascentM, descentM, elevationProfile, source:'swisstopo',
+      snapA: snapA && coords.length ? coords[0] : null, snapB: snapB && coords.length ? coords[coords.length - 1] : null};
   }
   throw lastErr || new Error('Keine Route gefunden.');
 }
 
 // Route berechnen: zuerst auf dem swisstopo-Wegnetz (genau auf den Wegen der Landeskarte),
 // nur wenn dort kein Weg gefunden wird über openrouteservice (OpenStreetMap).
-async function fetchCalculatedRoute(waypoints){
+async function fetchCalculatedRoute(waypoints, opts){
   try{
-    return await fsrRoute(waypoints);
+    return await fsrRoute(waypoints, opts);
   }catch(e){
     dlog('swisstopo-Routing: ' + (e && e.message ? e.message : e) + ' – weiter mit openrouteservice', 'err');
     const r = await fetchCalculatedRouteOrs(waypoints);
