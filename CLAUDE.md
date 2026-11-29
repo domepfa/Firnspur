@@ -62,6 +62,9 @@ aus anderen Apps übernehmen.
   Triebschnee (Modell, `fsDrift*`, Protokoll `fsdrift://`): Wind der letzten 72 h aus Open-Meteo (700 hPa) für die Kartenmitte,
   Windschatten aus dem Höhenmodell (Winstral-Sx bis 300 m, stärker knapp unter Kämmen und in Mulden); leer ohne Neuschnee.
   Keine Lawinenbeurteilung – so steht es in der Legende. Tour: «Berichte anderer» als Websuche auf gipfelbuch.ch (`fsGipfelbuchHtml`: ganze Seite ohne Zeitfilter, zweiter Link letztes Jahr).
+- Suche oben auf der Startkarte: eine Trefferliste in Gruppen «Meine Einträge» (Touren nach Name/Route/Region, Hütten, Gebiete; `fsSearchOwn`, ohne Akzente
+  `fsSearchNorm`) und «Orte und Gipfel» (swisstopo bis 15, Art und Entfernung zur Kartenmitte, Gipfel/Hütten/Pässe/Täler vor Orten, Bahnen/Gebäude/Adressen zuletzt;
+  `fsSearchPlaces`); getippter Teil fett; leeres Feld = letzte 5 Suchen (Gerät `fs-search-recent`).
 - Start (Profil-Menü «Start mit», Gerät `fs-start`: last|ski|hoch|klet|wand; zuletzt benutzt `fs-last-disc`): gilt beim Öffnen der
   installierten App (index.html ohne Angaben im Standalone-Modus oder `launch=1` von fixseil.html/wandern.html); gezielte Links gehen vor.
 - «Route planen» (`fsPlannerOpen` → `fsPlanDraw`): dasselbe Zeichnen-Werkzeug wie im Tourformular auf der Startkarte (Felder in einem

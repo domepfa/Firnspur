@@ -3739,3 +3739,11 @@ html.fs-dark img.fs-img-err{ filter:invert(.88) hue-rotate(180deg); }
 .fs-tz-mark i{ width:18px; height:18px; border-radius:50%; background:var(--ice-deep); border:3px solid #fff; box-shadow:0 1px 6px rgba(15,30,39,.4); }
 .fs-seg-calc.detour{ color:var(--ink); border-color:var(--ice-deep); pointer-events:auto; cursor:pointer; min-height:44px; box-sizing:border-box; }
 .fs-seg-calc.detour b{ color:var(--ice-deep); }
+/* Suche: Treffer mit Art und Entfernung; Ebenen-Leiste nie über den Treffern */
+.fs-tb-res .fs-tb-l{ display:flex; flex-direction:column; min-width:0; flex:1; }
+.fs-tb-res .fs-tb-l > span{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fs-tb-res .fs-tb-l b{ font-weight:800; }
+.fs-tb-res .fs-tb-l small{ font-size:12.5px; color:var(--ink-soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fs-tb-res button em{ flex:none; font-style:normal; font-size:12.5px; color:var(--ink-soft); }
+body:has(.fs-tb-res:not([hidden])) #fs-ov-chips{ display:none !important; }
+html.fs-mapmode .fs-tb-res:not([hidden]){ max-height:60vh; }

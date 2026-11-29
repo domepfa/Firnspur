@@ -2633,33 +2633,89 @@ function fsTopbarEnsure(glass, bar){
     fsTopbarMarker = new maplibregl.Marker({element: el}).setLngLat([it.lon, it.lat]).addTo(fsHomeMap);
     fsHomeMap.once('moveend', ()=> fsmPopup(fsHomeMap, {lng: it.lon, lat: it.lat}, '<b class="fs-goto-lbl">' + esc(it.label) + '</b>', 14));
   };
-  let tmr = 0;
+  // Suche wie in Karten-Apps: eine Liste in Gruppen – zuerst Eigenes (Touren, Hütten, Gebiete), dann Orte und Gipfel von swisstopo
+  // (bis 15, mit Art und Entfernung, Gipfel/Hütten/Pässe vor Gebäuden und Bahnen, nähere zuerst); leeres Feld = letzte Suchen
+  let tmr = 0, lastOwn = [], lastPlaces = [];
+  const recentGet = ()=>{ try{ return JSON.parse(localStorage.getItem('fs-search-recent') || '[]') || []; }catch(e){ return []; } };
+  const recentAdd = it=>{ try{ const l = recentGet().filter(x=> x.label !== it.label); l.unshift(it); localStorage.setItem('fs-search-recent', JSON.stringify(l.slice(0, 5))); }catch(e){} };
+  const openOwn = it=>{
+    closeRes(); q.blur(); recentAdd({kind: it.kind, id: it.id, label: it.label});
+    try{
+      if(it.kind === 'tour' && typeof openTourDetail === 'function') openTourDetail(it.id);
+      else if(it.kind === 'hut' && typeof openHutDetail === 'function') openHutDetail(it.id);
+      else if(it.kind === 'gebiet' && typeof openGebietDetail === 'function') openGebietDetail(it.id);
+    }catch(e){}
+  };
+  const goPlace = it=>{ recentAdd({kind: 'place', label: it.label, lat: it.lat, lon: it.lon}); go(it); };
+  const mark = (txt, t)=>{ const n = fsSearchNorm(txt), k = fsSearchNorm(t); const p = k ? n.indexOf(k) : -1; return p < 0 ? esc(txt) : esc(txt.slice(0, p)) + '<b>' + esc(txt.slice(p, p + t.length)) + '</b>' + esc(txt.slice(p + t.length)); };
+  const distTxt = (lat, lon)=>{ try{ const c = fsHomeMap.getCenter(), d = fsGeoDist(c.lat, c.lng, lat, lon); return d < 1000 ? Math.round(d / 10) * 10 + ' m' : d < 10000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 1000) + ' km'; }catch(e){ return ''; } };
+  const ICON = {tour: (typeof DISC !== 'undefined' && DISC === 'wand') ? 'walk' : 'mountain', hut: 'hut', gebiet: 'mountain', place: 'pin'};
+  const draw = (t)=>{
+    let h = '';
+    if(lastOwn.length) h += '<div class="fs-tb-res-h">Meine Einträge</div>' + lastOwn.map((it, i)=> `<button type="button" data-own="${i}">${fsIconHtml(ICON[it.kind] || 'pin')}<span class="fs-tb-l"><span>${mark(it.label, t)}</span>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span></button>`).join('');
+    if(lastPlaces.length) h += '<div class="fs-tb-res-h">Orte und Gipfel</div>' + lastPlaces.map((it, i)=> `<button type="button" data-pl="${i}">${fsIconHtml(it.prio === 0 ? 'mountain' : it.prio === 1 && /H.tte/.test(it.type) ? 'hut' : 'pin')}<span class="fs-tb-l"><span>${mark(it.name, t)}</span><small>${esc([it.type, it.region].filter(Boolean).join(' · '))}</small></span><em>${esc(it.dist)}</em></button>`).join('');
+    if(!h){ res.hidden = true; res.innerHTML = ''; return; } // ohne fsTopbarSeq zu ändern: die Ortsuche läuft noch
+    res.innerHTML = h;
+    res.querySelectorAll('[data-own]').forEach(b=> b.addEventListener('click', ()=> openOwn(lastOwn[+b.dataset.own])));
+    res.querySelectorAll('[data-pl]').forEach(b=> b.addEventListener('click', ()=> goPlace(lastPlaces[+b.dataset.pl])));
+    res.hidden = false;
+  };
+  const showRecent = ()=>{
+    const l = recentGet(); if(!l.length){ closeRes(); return; }
+    res.innerHTML = '<div class="fs-tb-res-h">Letzte Suchen</div>' + l.map((it, i)=> `<button type="button" data-rc="${i}">${fsIconHtml('clock')}<span class="fs-tb-l"><span>${esc(it.label)}</span></span></button>`).join('');
+    res.querySelectorAll('[data-rc]').forEach(b=> b.addEventListener('click', ()=>{ const it = l[+b.dataset.rc]; if(it.kind === 'place') goPlace(it); else openOwn(it); }));
+    res.hidden = false;
+  };
   q.addEventListener('input', ()=>{
     const v = q.value, t = v.trim(), seq = ++fsTopbarSeq;
     x.hidden = !v;
     setList(v);
     clearTimeout(tmr);
+    if(!t){ lastOwn = []; lastPlaces = []; if(document.activeElement === q) showRecent(); else closeRes(); return; }
     if(t.length < 2){ closeRes(); return; }
+    lastOwn = fsSearchOwn(t); lastPlaces = []; draw(t);
     tmr = setTimeout(async ()=>{
       try{
-        const r = await fetch('https://api3.geo.admin.ch/rest/services/api/SearchServer?type=locations&limit=5&sr=4326&searchText=' + encodeURIComponent(t));
+        const r = await fetch('https://api3.geo.admin.ch/rest/services/api/SearchServer?type=locations&limit=15&sr=4326&searchText=' + encodeURIComponent(t));
         const d = await r.json();
         if(seq !== fsTopbarSeq) return;
-        const on = (d.results || []).map(z=> z.attrs || {}).filter(a=> a.lat != null && a.lon != null)
-          .map(a=> ({label: String(a.label || t).replace(/<[^>]+>/g, ''), lat: +a.lat, lon: +a.lon}));
-        if(!on.length){ closeRes(); return; }
-        res.innerHTML = '<div class="fs-tb-res-h">Orte auf der Karte</div>' + on.map((it, i)=> `<button type="button" data-i="${i}">${fsIconHtml('pin')}<span>${esc(it.label)}</span></button>`).join('');
-        res.querySelectorAll('[data-i]').forEach(b=> b.addEventListener('click', ()=> go(on[+b.dataset.i])));
-        res.hidden = false;
-      }catch(e){ if(seq === fsTopbarSeq) closeRes(); } // offline: nur die Liste filtert
+        lastPlaces = fsSearchPlaces(d.results || []).map(it=> Object.assign(it, {dist: distTxt(it.lat, it.lon)}));
+        draw(t);
+      }catch(e){} // offline: Eigenes bleibt
     }, 300);
   });
+  q.addEventListener('focus', ()=>{ if(!q.value.trim()) showRecent(); });
   // Mit Tastatur bleibt unten wenig Platz: die Liste ganz hoch, damit die Treffer sichtbar sind
   q.addEventListener('focus', ()=>{ if(fsHomeDetent !== 'liste') fsHomeSetDetent('liste'); });
   q.addEventListener('keydown', e=>{ if(e.key === 'Escape'){ q.value = ''; q.dispatchEvent(new Event('input')); q.blur(); } if(e.key === 'Enter') q.blur(); });
   x.addEventListener('click', ()=>{ q.value = ''; q.dispatchEvent(new Event('input')); q.focus(); });
   document.addEventListener('pointerdown', e=>{ if(!e.target.closest('.fs-tb-res, .fs-topbar')) closeRes(); }, true);
   return tb;
+}
+// Suchtext vergleichbar machen: klein, ohne Akzente (ä→a, é→e …)
+function fsSearchNorm(t){ return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+// Eigene Treffer: Touren (Name, Route, Region), Hütten, Gebiete – Name vorne, Anfang vor Mitte
+function fsSearchOwn(t){
+  const k = fsSearchNorm(t), out = [];
+  const score = (name, more)=>{ const n = fsSearchNorm(name); if(n.startsWith(k)) return 0; if(n.indexOf(k) >= 0) return 1; return fsSearchNorm(more).indexOf(k) >= 0 ? 2 : -1; };
+  if(typeof state === 'undefined') return out;
+  (state.tours || []).forEach(x=>{ const more = [x.route, x.routeName, x.region, x.subregion, x.gebiet].filter(Boolean).join(' '), sc = score(x.name, more); if(sc >= 0) out.push({kind: 'tour', id: x.id, label: x.name || 'Tour', sub: [x.route || x.routeName, x.region].filter(Boolean).join(' · '), sc}); });
+  (state.huts || []).forEach(x=>{ const sc = score(x.name, [x.region, x.location].filter(Boolean).join(' ')); if(sc >= 0) out.push({kind: 'hut', id: x.id, label: x.name || 'Hütte', sub: 'Hütte' + (x.region ? ' · ' + x.region : ''), sc}); });
+  (state.gebiete || []).forEach(x=>{ const sc = score(x.name, x.region || ''); if(sc >= 0) out.push({kind: 'gebiet', id: x.id, label: x.name || 'Gebiet', sub: 'Gebiet', sc}); });
+  return out.sort((a, b)=> a.sc - b.sc || a.label.localeCompare(b.label)).slice(0, 8);
+}
+// swisstopo-Treffer: Art aus dem Label, Gipfel/Hütten/Pässe/Täler vor Orten, Gebäude/Bahnen/Lifte zuletzt; nähere zuerst
+function fsSearchPlaces(results){
+  let c = null; try{ c = fsHomeMap.getCenter(); }catch(e){}
+  const prioOf = ty=> /gipfel|h(ü|ue)gel|grat/i.test(ty) ? 0 : /h(ü|ue)tte|pass|tal|see|gletscher|alp|bergbahn-station/i.test(ty) ? 1 : /^(ort|ortschaft|gemeinde|quartier|kanton|bezirk|)$/i.test(ty) ? 2 : 3;
+  return results.map(z=> z.attrs || {}).filter(a=> a.lat != null && a.lon != null).map(a=>{
+    const lab = String(a.label || ''), ty = ((lab.match(/<i>([^<]*)<\/i>/) || [])[1] || '').replace('Gebaeude', 'Gebäude').replace('Huette', 'Hütte'),
+      name = ((lab.match(/<b>([^<]*)<\/b>/) || [])[1] || lab.replace(/<[^>]+>/g, '')).trim(), region = lab.replace(/<i>[^<]*<\/i>/, '').replace(/<b>[^<]*<\/b>/, '').replace(/<[^>]+>/g, '').replace(/^\s*/, '').replace(/^\(([^)]*)\)\s*-\s*/, '$1 – ').trim();
+    const d = c ? fsGeoDist(c.lat, c.lng, +a.lat, +a.lon) : 0;
+    if(a.origin === 'address') return {name: lab.replace(/<[^>]+>/g, '').trim(), type: 'Adresse', region: '', prio: 4, d, lat: +a.lat, lon: +a.lon, label: lab.replace(/<[^>]+>/g, '').trim()};
+    const reg = region.replace(/ – (.*)$/, (m, g)=>{ const l = g.split(','); return ' – ' + l.slice(0, 2).join(', ') + (l.length > 2 ? ' …' : ''); });
+    return {name, type: ty, region: reg, prio: ty ? prioOf(ty) : 2.5, d, lat: +a.lat, lon: +a.lon, label: name + (region ? ' (' + region + ')' : '')};
+  }).sort((x, y)=> x.prio - y.prio || x.d - y.d);
 }
 // Disziplin-Auswahl offen: die anderen Disziplinen (eigene Seiten) im Hintergrund schon fertig aufbauen
 // lassen (Chrome «Speculation Rules»), dann ist der Wechsel fast sofort da. Andere Browser: wie bisher.
