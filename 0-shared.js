@@ -7854,11 +7854,14 @@ async function fsmOfflineIdList(){
   fsmOfflineIdsAt = Date.now();
   return fsmOfflineIds;
 }
+// Gespeicherte Kacheln je Karte: Landeskarte <Id>_z_x_y, Winterkarte <Id>_w_…, Luftbild <Id>_l_…
+function fsOffPrefix(layer){ return layer === 'winter' ? 'w_' : layer === 'luftbild' ? 'l_' : ''; }
+function fsOffTileUrl(layer, z, x, y){ return FSM_WMTS(layer === 'winter' ? 'ch.swisstopo.pixelkarte-farbe-winter' : layer === 'luftbild' ? 'ch.swisstopo.swissimage' : 'ch.swisstopo.pixelkarte-farbe', 'jpeg').replace('{z}', z).replace('{x}', x).replace('{y}', y); }
 function fsmRegisterOfflineProtocol(){
   // fsoff://karte/z/x/y bzw. fsoff://winter/z/x/y; Schlüssel <Id>_z_x_y (Landeskarte) bzw. <Id>_w_z_x_y (Winterkarte)
   maplibregl.addProtocol('fsoff', async (params, abort)=>{
     const [layer, zs, xs, ys] = params.url.replace('fsoff://', '').split('/');
-    const z = +zs, x = +xs, y = +ys, pre = layer === 'winter' ? 'w_' : '';
+    const z = +zs, x = +xs, y = +ys, pre = fsOffPrefix(layer);
     const find = async (zz, xx, yy)=>{
       for(const id of await fsmOfflineIdList()){
         try{ const blob = await idbGet('tiles', id + '_' + pre + zz + '_' + xx + '_' + yy); if(blob) return blob; }catch(e){}
@@ -7868,7 +7871,7 @@ function fsmRegisterOfflineProtocol(){
     const own = await find(z, x, y);
     if(own) return {data: await own.arrayBuffer()};
     try{
-      const res = await fetch(FSM_WMTS(layer === 'winter' ? 'ch.swisstopo.pixelkarte-farbe-winter' : 'ch.swisstopo.pixelkarte-farbe', 'jpeg').replace('{z}', z).replace('{x}', x).replace('{y}', y), {signal: abort.signal});
+      const res = await fetch(fsOffTileUrl(layer, z, x, y), {signal: abort.signal});
       if(!res.ok) throw new Error('Kachel nicht verfügbar');
       return {data: await res.arrayBuffer()};
     }catch(err){
@@ -7932,7 +7935,7 @@ function fsmBaseStyle(){
     version: 8,
     sources: {
       karte: {type:'raster', tiles:['fsoff://karte/{z}/{x}/{y}'], tileSize:256, maxzoom:18, attribution:'© swisstopo'},
-      luftbild: {type:'raster', tiles:[FSM_WMTS('ch.swisstopo.swissimage','jpeg')], tileSize:256, maxzoom:19, attribution:'© swisstopo'},
+      luftbild: {type:'raster', tiles:['fsoff://luftbild/{z}/{x}/{y}'], tileSize:256, maxzoom:19, attribution:'© swisstopo'},
       winter: {type:'raster', tiles:['fsoff://winter/{z}/{x}/{y}'], tileSize:256, maxzoom:18, attribution:'© swisstopo'},
       'fsm-anchor': empty
     },
@@ -23927,6 +23930,7 @@ function fsScanAimEnd(){
   document.documentElement.classList.remove('fs-scanning');
   if(st.panel) st.panel.remove();
   if(st.frame) st.frame.remove();
+  fsOffCover(false);
   window.removeEventListener('resize', st.resize);
   const ml = fsHomeMap;
   if(ml){
@@ -26582,7 +26586,8 @@ document.addEventListener('click', (e)=>{
    Startkarte, Karte darunter verschieben/zoomen; Landeskarte und/oder Winterkarte bis Zoom 16 («Sehr genau», abschaltbar: bis 15, ein Viertel des Platzes). Gespeichert in
    IndexedDB wie die Touren (Kacheln <Id>_z_x_y bzw. <Id>_w_z_x_y, Eintrag in «downloads» mit kind 'area'); die Karte liest sie
    über fsoff:// und vergrössert ohne Netz gröbere Kacheln. Topo-Bilder der Touren im Ausschnitt kommen mit. */
-const FS_OFF_KB = {karte: 36, winter: 38};
+const FS_OFF_KB = {karte: 36, winter: 38, luftbild: 26}; // je Kachel geschätzt (Luftbild gemessen ~22 KB)
+const FS_OFF_LBL = {karte: 'Landeskarte', luftbild: 'Luftbild', winter: 'Winterkarte'};
 const FS_OFF_MAX_TILES = 16000;
 let fsOffSt = null;
 function fsOffTileList(bb, zmax){
@@ -26600,7 +26605,7 @@ function fsOffAreaOpen(pre){
   if(fsOffSt) fsOffAreaEnd();
   if(typeof fsHomeDetent !== 'undefined' && fsHomeDetent !== 'karte') fsHomeSetDetent('karte');
   const ski = fsAppKey() === 'firnspur';
-  const st = fsOffSt = {layers: pre && pre.layers ? pre.layers.slice() : (ski ? ['karte', 'winter'] : ['karte']), zmax: pre && pre.zmax || 16, busy: false, stop: false};
+  const st = fsOffSt = {layers: pre && pre.layers ? pre.layers.slice() : ['karte', 'luftbild'], zmax: pre && pre.zmax || 16, busy: false, stop: false};
   document.documentElement.classList.add('fs-scanning');
   const panel = document.createElement('div');
   panel.className = 'fs-scan-aim fs-off-panel';
@@ -26609,6 +26614,7 @@ function fsOffAreaOpen(pre){
     <input type="text" class="fs-off-name" placeholder="Name, z. B. Engstlenalp" value="${esc(pre && pre.name || '')}" aria-label="Name des Ausschnitts"/>
     <div class="fs-off-opts">
       <button type="button" data-l="karte">${fsIconHtml('map')}Landeskarte</button>
+      <button type="button" data-l="luftbild">${fsIconHtml('image')}Luftbild</button>
       <button type="button" data-l="winter">${fsIconHtml('snow')}Winterkarte</button>
       <button type="button" data-z16>${fsIconHtml('search')}Sehr genau</button>
     </div>
@@ -26668,6 +26674,7 @@ function fsOffAreaOpen(pre){
   }
   paintOpts(); upd();
   setTimeout(()=>{ if(fsOffSt === st) upd(); }, 60);
+  fsOffCover(true, {faint: true, skip: pre && pre.id}); // schon Gespeichertes blass: nichts doppelt laden
 }
 function fsOffAreaEnd(){
   const st = fsOffSt;
@@ -26696,11 +26703,11 @@ async function fsOffAreaSave(st, replaceId){
   const work = async ()=>{
     while(i < jobs.length && !st.stop){
       const [l, z, x, y] = jobs[i++];
-      const key = id + '_' + (l === 'winter' ? 'w_' : '') + z + '_' + x + '_' + y;
+      const key = id + '_' + fsOffPrefix(l) + z + '_' + x + '_' + y;
       try{
         if(await idbGet('tiles', key)) ok++;
         else{
-          const res = await fetch(FSM_WMTS(l === 'winter' ? 'ch.swisstopo.pixelkarte-farbe-winter' : 'ch.swisstopo.pixelkarte-farbe', 'jpeg').replace('{z}', z).replace('{x}', x).replace('{y}', y));
+          const res = await fetch(fsOffTileUrl(l, z, x, y));
           if(res.ok){ await idbPut('tiles', key, await res.blob()); ok++; }
         }
       }catch(e){}
@@ -26725,6 +26732,74 @@ async function fsOffAreaSave(st, replaceId){
   showToast(complete ? '«' + name + '» ist offline gespeichert.' : 'Gespeichert, aber ' + (jobs.length - ok) + ' Kacheln fehlen (Netz?). «Aktualisieren» holt sie nach.', !complete);
   if(fsOffSt === st) closeTopOverlayLayer();
 }
+// Übersicht der gespeicherten Karten auf der Startkarte: Ausschnitte als Rahmen, Touren als Band entlang der Route
+let fsOffCoverMarks = [], fsOffCoverBar = null;
+async function fsOffCover(on, opts){
+  const ml = fsHomeMap; if(!ml || !ml._fsmLoaded) return [];
+  fsOffCoverMarks.forEach(m=>{ try{ m.remove(); }catch(e){} }); fsOffCoverMarks = [];
+  ['fs-off-cov-fill', 'fs-off-cov-line', 'fs-off-cov-tour'].forEach(id=>{ try{ if(ml.getLayer(id)) ml.removeLayer(id); }catch(e){} });
+  try{ if(ml.getSource('fs-off-cov')) ml.removeSource('fs-off-cov'); }catch(e){}
+  if(!on) return [];
+  opts = opts || {};
+  let all = [];
+  try{ all = (await idbGetAllEntries('downloads')).filter(e=> e.value && e.value.expiresAt > Date.now() && e.key !== FS_OVERVIEW_ID && e.key !== opts.skip); }catch(e){}
+  const feats = [];
+  all.forEach(e=>{
+    const v = e.value;
+    if(v.kind === 'area' && v.bbox){ const b = v.bbox; feats.push({type: 'Feature', properties: {k: 'area', id: e.key}, geometry: {type: 'Polygon', coordinates: [[[b.w, b.s], [b.e, b.s], [b.e, b.n], [b.w, b.n], [b.w, b.s]]]}}); }
+    else{ const t = (state.tours || []).find(x=> x.id === e.key); if(t) fsTourRoutes(t).forEach(r=>{ const c = (r.coords || []).map(q=> Array.isArray(q) ? [+q[1], +q[0]] : [+(q.lon != null ? q.lon : q.lng), +q.lat]).filter(q=> isFinite(q[0]) && isFinite(q[1])); if(c.length > 1) feats.push({type: 'Feature', properties: {k: 'tour', id: e.key}, geometry: {type: 'LineString', coordinates: c}}); }); }
+  });
+  const ac = getComputedStyle(document.documentElement).getPropertyValue('--ice-deep').trim() || '#1E6AA0';
+  try{
+    ml.addSource('fs-off-cov', {type: 'geojson', data: {type: 'FeatureCollection', features: feats}});
+    ml.addLayer({id: 'fs-off-cov-fill', type: 'fill', source: 'fs-off-cov', filter: ['==', ['get', 'k'], 'area'], paint: {'fill-color': ac, 'fill-opacity': opts.faint ? 0.08 : 0.14}});
+    ml.addLayer({id: 'fs-off-cov-line', type: 'line', source: 'fs-off-cov', filter: ['==', ['get', 'k'], 'area'], paint: {'line-color': ac, 'line-width': 2, 'line-opacity': opts.faint ? 0.5 : 0.9, 'line-dasharray': opts.faint ? [2, 2] : [1, 0]}});
+    ml.addLayer({id: 'fs-off-cov-tour', type: 'line', source: 'fs-off-cov', filter: ['==', ['get', 'k'], 'tour'], layout: {'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': ac, 'line-width': 16, 'line-opacity': opts.faint ? 0.15 : 0.25}});
+  }catch(e){}
+  if(!opts.faint){
+    all.forEach(e=>{
+      const v = e.value, f = feats.find(x=> x.properties.id === e.key); if(!f) return;
+      const at = v.kind === 'area' ? [v.bbox.w, v.bbox.n] : f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
+      const el = document.createElement('button'); el.type = 'button'; el.className = 'fs-off-cov-lbl';
+      el.innerHTML = '<b>' + esc(v.tourName || 'Karte') + '</b><small>' + esc((v.kind === 'area' ? (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') : 'Tour') + ' · ' + new Date(v.downloadedAt).toLocaleDateString('de-CH')) + '</small>';
+      el.addEventListener('click', (ev)=>{ ev.stopPropagation(); fsOffCoverItem(e.key, v); });
+      try{ fsOffCoverMarks.push(new maplibregl.Marker({element: el, anchor: v.kind === 'area' ? 'top-left' : 'bottom'}).setLngLat(at).addTo(ml)); }catch(err){}
+    });
+  }
+  return feats;
+}
+async function fsOffCoverOpen(){
+  if(typeof fsHomeSetDetent === 'function') fsHomeSetDetent('karte');
+  const feats = await fsOffCover(true);
+  if(feats.length){
+    let w = 180, s = 90, e = -180, n = -90;
+    feats.forEach(f=> (f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates).forEach(c=>{ w = Math.min(w, c[0]); e = Math.max(e, c[0]); s = Math.min(s, c[1]); n = Math.max(n, c[1]); }));
+    try{ fsHomeMap.fitBounds([[w, s], [e, n]], {padding: {top: 140, bottom: 140, left: 40, right: 70}, maxZoom: 13, duration: 600}); }catch(err){}
+  }
+  if(fsOffCoverBar) fsOffCoverBar.remove();
+  const b = document.createElement('div'); b.className = 'fs-tz-back';
+  b.innerHTML = '<button type="button" data-back>‹ Offline-Karten</button><button type="button" data-x aria-label="Übersicht schliessen">✕</button>';
+  const end = ()=>{ fsOffCover(false); if(fsOffCoverBar){ fsOffCoverBar.remove(); fsOffCoverBar = null; } };
+  b.querySelector('[data-back]').addEventListener('click', ()=>{ end(); fsOffListOpen(); });
+  b.querySelector('[data-x]').addEventListener('click', end);
+  document.body.appendChild(b); fsOffCoverBar = b;
+}
+function fsOffCoverItem(id, v){
+  const area = v.kind === 'area';
+  const ov = fsSheet(`<button type="button" class="x-btn" data-close aria-label="Schliessen">×</button>
+    <h3 class="fs-season-h">${esc(v.tourName || 'Karte')}</h3>
+    <p class="fs-season-p">${esc((area ? (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') : 'Tour · Landeskarte') + ' · gespeichert am ' + new Date(v.downloadedAt).toLocaleDateString('de-CH'))}</p>
+    <div class="fs-share">${area ? `<button type="button" class="btn secondary" data-upd>${fsIconHtml('download')}Aktualisieren<small>Fehlendes holen, Karten ändern</small></button>` : ''}
+    <button type="button" class="btn secondary" data-del>${fsIconHtml('trash')}Vom Gerät löschen</button></div>`);
+  const close = ()=>{ const b = ov.querySelector('[data-close]'); if(b) b.click(); };
+  const u = ov.querySelector('[data-upd]');
+  if(u) u.addEventListener('click', ()=>{ close(); if(fsOffCoverBar){ fsOffCoverBar.remove(); fsOffCoverBar = null; } setTimeout(()=> fsOffAreaOpen({id, name: v.tourName, bbox: v.bbox, layers: v.layers, zmax: v.zmax}), 80); });
+  ov.querySelector('[data-del]').addEventListener('click', async ()=>{
+    if(!confirm('«' + (v.tourName || 'Karte') + '» vom Gerät löschen?')) return;
+    try{ await deleteTourOfflineData(id); }catch(err){}
+    fsmOfflineIds = null; close(); showToast('Gelöscht.'); fsOffCover(true);
+  });
+}
 async function fsOffListOpen(){
   let all = [];
   try{ all = (await idbGetAllEntries('downloads')).filter(e=> e.value && e.value.expiresAt > Date.now() && e.key !== FS_OVERVIEW_ID); }catch(e){}
@@ -26733,7 +26808,7 @@ async function fsOffListOpen(){
   const row = e=>{
     const v = e.value, area = v.kind === 'area';
     return `<div class="fs-off-row" data-id="${esc(e.key)}">
-      <div class="fs-off-row-t"><b>${esc(v.tourName || 'Karte')}</b><small>${area ? 'Ausschnitt' + ((v.layers || []).includes('winter') ? ' · mit Winterkarte' : '') : 'Tour'} · ${esc(new Date(v.downloadedAt).toLocaleDateString('de-CH'))} · ${fsOffFmtMb(kbOf(v))}${v.complete === false ? ' · unvollständig' : ''}</small></div>
+      <div class="fs-off-row-t"><b>${esc(v.tourName || 'Karte')}</b><small>${area ? (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') : 'Tour · Landeskarte'} · ${esc(new Date(v.downloadedAt).toLocaleDateString('de-CH'))} · ${fsOffFmtMb(kbOf(v))}${v.complete === false ? ' · unvollständig' : ''}</small></div>
       ${area ? `<button type="button" class="fs-icon-btn" data-show aria-label="Auf der Karte zeigen">${fsIconHtml('map')}</button><button type="button" class="fs-icon-btn" data-upd aria-label="Aktualisieren">${fsIconHtml('download')}</button>` : ''}
       <button type="button" class="fs-icon-btn" data-del aria-label="Löschen">${fsIconHtml('trash')}</button>
     </div>`;
@@ -26741,10 +26816,11 @@ async function fsOffListOpen(){
   const ov = fsSheet(`<button type="button" class="x-btn" data-close aria-label="Schliessen">×</button>
     <h3 class="fs-season-h">Offline-Karten</h3>
     <p class="fs-season-p">Gespeicherte Karten gehen auch ohne Netz, z. B. in der Hütte.</p>
-    <button type="button" class="btn fs-off-new" data-new>${fsIconHtml('plus')}Ausschnitt speichern</button>
+    <div class="fs-off-top"><button type="button" class="btn fs-off-new" data-new>${fsIconHtml('plus')}Ausschnitt speichern</button>${all.length ? `<button type="button" class="btn secondary" data-all>${fsIconHtml('map')}Alle auf der Karte</button>` : ''}</div>
     <div class="fs-off-list">${all.length ? all.map(row).join('') : '<p class="hint">Noch nichts gespeichert.</p>'}</div>`);
   const close = ()=>{ const b = ov.querySelector('[data-close]'); if(b) b.click(); };
   ov.querySelector('[data-new]').addEventListener('click', ()=>{ close(); setTimeout(()=> fsOffAreaOpen(null), 80); });
+  const allB = ov.querySelector('[data-all]'); if(allB) allB.addEventListener('click', ()=>{ close(); setTimeout(()=> fsOffCoverOpen(), 80); });
   ov.querySelectorAll('.fs-off-row').forEach(r=>{
     const id = r.getAttribute('data-id'), e = all.find(x=> x.key === id), v = e && e.value;
     const del = r.querySelector('[data-del]');

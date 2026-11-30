@@ -3747,3 +3747,13 @@ html.fs-dark img.fs-img-err{ filter:invert(.88) hue-rotate(180deg); }
 .fs-tb-res button em{ flex:none; font-style:normal; font-size:12.5px; color:var(--ink-soft); }
 body:has(.fs-tb-res:not([hidden])) #fs-ov-chips{ display:none !important; }
 html.fs-mapmode .fs-tb-res:not([hidden]){ max-height:60vh; }
+/* Offline-Karten: vier Wahlknöpfe in zwei Reihen, Übersicht auf der Karte */
+.fs-off-opts{ grid-template-columns:repeat(4, 1fr); }
+@media (max-width:420px){ .fs-off-opts{ grid-template-columns:repeat(2, 1fr); } }
+.fs-off-top{ display:grid; grid-template-columns:1fr; gap:8px; margin:4px 0 12px; }
+.fs-off-top .fs-off-new{ margin:0; }
+.fs-off-top .btn.secondary{ min-height:50px; justify-content:center; }
+.fs-off-cov-lbl{ display:flex; flex-direction:column; align-items:flex-start; gap:1px; max-width:200px; min-height:44px; padding:5px 10px; margin:4px; border:none; border-radius:12px;
+  background:var(--paper); color:var(--ink); font:inherit; text-align:left; box-shadow:0 2px 8px rgba(15,30,39,.25); cursor:pointer; }
+.fs-off-cov-lbl b{ font-size:13px; font-weight:800; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fs-off-cov-lbl small{ font-size:11.5px; color:var(--ink-soft); white-space:nowrap; }
