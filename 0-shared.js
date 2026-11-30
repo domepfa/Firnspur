@@ -21179,20 +21179,23 @@ async function downloadTourOffline(offlineId, tourName, allCoords, images, onPro
   const tileList = computeOfflineTileList(allCoords || []);
   if(!tileList.length && (!images || !images.length)) throw new Error('Weder Standortdaten noch Topo-Bilder zum Herunterladen vorhanden.');
   if(tileList.length > OFFLINE_MAX_TILES) throw new Error('Das abgedeckte Gebiet ist zu gross für den Offline-Download (mehr als ' + OFFLINE_MAX_TILES + ' Kartenkacheln).');
-  const totalSteps = tileList.length + (images ? images.length : 0);
-  let done = 0;
-  for(const {z,x,y} of tileList){
-    try{
-      const url = `https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/${z}/${x}/${y}.jpeg`;
-      const res = await fetch(url);
-      if(res.ok){
-        const blob = await res.blob();
-        await idbPut('tiles', `${offlineId}_${z}_${x}_${y}`, blob);
-      }
-    }catch(e){ /* einzelne Kachel überspringen, Rest weiter versuchen */ }
-    done++;
-    if(onProgress) onProgress(done, totalSteps);
-  }
+  // Landeskarte und Luftbild (Steine, Wald, Rinnen erkennt man im Luftbild besser); Schlüssel wie bei den Ausschnitten (fsOffPrefix)
+  const layers = ['karte', 'luftbild'];
+  const jobs = []; layers.forEach(l=> tileList.forEach(t=> jobs.push([l, t])));
+  const totalSteps = jobs.length + (images ? images.length : 0);
+  let done = 0, ji = 0;
+  const work = async ()=>{
+    while(ji < jobs.length){
+      const [l, {z, x, y}] = jobs[ji++];
+      try{
+        const res = await fetch(fsOffTileUrl(l, z, x, y));
+        if(res.ok) await idbPut('tiles', offlineId + '_' + fsOffPrefix(l) + z + '_' + x + '_' + y, await res.blob());
+      }catch(e){ /* einzelne Kachel überspringen, Rest weiter versuchen */ }
+      done++;
+      if(onProgress) onProgress(done, totalSteps);
+    }
+  };
+  await Promise.all(Array.from({length: 4}, work));
   if(images && images.length){
     for(const img of images){
       try{
@@ -21208,7 +21211,7 @@ async function downloadTourOffline(offlineId, tourName, allCoords, images, onPro
   }
   const now = Date.now();
   const expiresAt = now + OFFLINE_DAYS*24*60*60*1000;
-  await idbPut('downloads', offlineId, { offlineId, tourName, downloadedAt: now, expiresAt, tileCount: tileList.length, imageCount: (images?images.length:0) });
+  await idbPut('downloads', offlineId, { offlineId, tourName, downloadedAt: now, expiresAt, tileCount: jobs.length, layers, imageCount: (images?images.length:0) });
   return true;
 }
 
@@ -25103,7 +25106,7 @@ async function refreshOfflineSectionUI(offlineId){
     `;
   }else{
     bodyEl.innerHTML = `
-      <p style="font-size:13px; color:var(--ink-soft); margin:0 0 8px 0;">Lädt Kartenausschnitt und Bilder herunter, ${OFFLINE_DAYS} Tage offline verfügbar – praktisch, bevor's losgeht.</p>
+      <p style="font-size:13px; color:var(--ink-soft); margin:0 0 8px 0;">Lädt Landeskarte und Luftbild rund um die Route und die Bilder herunter, ${OFFLINE_DAYS} Tage offline verfügbar – praktisch, bevor's losgeht.</p>
       <button type="button" class="btn secondary" id="download-offline-btn-${offlineId}" data-act="download-offline" data-offline-id="${offlineId}">${fsIconHtml('download')}Für unterwegs herunterladen</button>
     `;
   }
@@ -26761,7 +26764,7 @@ async function fsOffCover(on, opts){
       const v = e.value, f = feats.find(x=> x.properties.id === e.key); if(!f) return;
       const at = v.kind === 'area' ? [v.bbox.w, v.bbox.n] : f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
       const el = document.createElement('button'); el.type = 'button'; el.className = 'fs-off-cov-lbl';
-      el.innerHTML = '<b>' + esc(v.tourName || 'Karte') + '</b><small>' + esc((v.kind === 'area' ? (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') : 'Tour') + ' · ' + new Date(v.downloadedAt).toLocaleDateString('de-CH')) + '</small>';
+      el.innerHTML = '<b>' + esc(v.tourName || 'Karte') + '</b><small>' + esc((v.kind === 'area' ? '' : 'Tour · ') + (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') + ' · ' + new Date(v.downloadedAt).toLocaleDateString('de-CH')) + '</small>';
       el.addEventListener('click', (ev)=>{ ev.stopPropagation(); fsOffCoverItem(e.key, v); });
       try{ fsOffCoverMarks.push(new maplibregl.Marker({element: el, anchor: v.kind === 'area' ? 'top-left' : 'bottom'}).setLngLat(at).addTo(ml)); }catch(err){}
     });
@@ -26788,7 +26791,7 @@ function fsOffCoverItem(id, v){
   const area = v.kind === 'area';
   const ov = fsSheet(`<button type="button" class="x-btn" data-close aria-label="Schliessen">×</button>
     <h3 class="fs-season-h">${esc(v.tourName || 'Karte')}</h3>
-    <p class="fs-season-p">${esc((area ? (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') : 'Tour · Landeskarte') + ' · gespeichert am ' + new Date(v.downloadedAt).toLocaleDateString('de-CH'))}</p>
+    <p class="fs-season-p">${esc((area ? '' : 'Tour · ') + (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') + ' · gespeichert am ' + new Date(v.downloadedAt).toLocaleDateString('de-CH'))}</p>
     <div class="fs-share">${area ? `<button type="button" class="btn secondary" data-upd>${fsIconHtml('download')}Aktualisieren<small>Fehlendes holen, Karten ändern</small></button>` : ''}
     <button type="button" class="btn secondary" data-del>${fsIconHtml('trash')}Vom Gerät löschen</button></div>`);
   const close = ()=>{ const b = ov.querySelector('[data-close]'); if(b) b.click(); };
@@ -26804,11 +26807,11 @@ async function fsOffListOpen(){
   let all = [];
   try{ all = (await idbGetAllEntries('downloads')).filter(e=> e.value && e.value.expiresAt > Date.now() && e.key !== FS_OVERVIEW_ID); }catch(e){}
   all.sort((a, b)=> (b.value.downloadedAt || 0) - (a.value.downloadedAt || 0));
-  const kbOf = v=> (v.tileCount || 0) * (v.kind === 'area' ? (v.layers || ['karte']).reduce((a, l)=> a + FS_OFF_KB[l], 0) / Math.max(1, (v.layers || ['karte']).length) : FS_OFF_KB.karte);
+  const kbOf = v=> (v.tileCount || 0) * (v.layers || ['karte']).reduce((a, l)=> a + FS_OFF_KB[l], 0) / Math.max(1, (v.layers || ['karte']).length);
   const row = e=>{
     const v = e.value, area = v.kind === 'area';
     return `<div class="fs-off-row" data-id="${esc(e.key)}">
-      <div class="fs-off-row-t"><b>${esc(v.tourName || 'Karte')}</b><small>${area ? (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') : 'Tour · Landeskarte'} · ${esc(new Date(v.downloadedAt).toLocaleDateString('de-CH'))} · ${fsOffFmtMb(kbOf(v))}${v.complete === false ? ' · unvollständig' : ''}</small></div>
+      <div class="fs-off-row-t"><b>${esc(v.tourName || 'Karte')}</b><small>${area ? (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') : 'Tour · ' + (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ')} · ${esc(new Date(v.downloadedAt).toLocaleDateString('de-CH'))} · ${fsOffFmtMb(kbOf(v))}${v.complete === false ? ' · unvollständig' : ''}</small></div>
       ${area ? `<button type="button" class="fs-icon-btn" data-show aria-label="Auf der Karte zeigen">${fsIconHtml('map')}</button><button type="button" class="fs-icon-btn" data-upd aria-label="Aktualisieren">${fsIconHtml('download')}</button>` : ''}
       <button type="button" class="fs-icon-btn" data-del aria-label="Löschen">${fsIconHtml('trash')}</button>
     </div>`;
