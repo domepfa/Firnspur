@@ -174,7 +174,8 @@ aus anderen Apps übernehmen.
   In der Tour: Knopf «Hang-Scan in 3D» im Routen-Check (`fsScanTour`/`fsScanForRoute`): Rahmen entlang der Hauptrichtung der Route
   (300 m Rand, bis 12 km), Blick von der Seite (`viewBearing`), Route eingezeichnet (`s.route`). «Hänge über der Spur prüfen»
   (`fsRcAboveRun`/`fsRcAboveAnalyse`): Zellen ab 35° bis 250 m neben der Spur, ≥ 30 m höher, zur Spur hin abfallend; Ergebnis `fs-rc-above`.
-- Offline-Karten (Menü, `fsOffListOpen`): Liste der gespeicherten Karten (Ausschnitte und «Für unterwegs» geladene Touren), Ausschnitt zeigen,
+- Offline-Karten (Menü, `fsOffListOpen`): Liste der gespeicherten Karten (Ausschnitte und «Für unterwegs» geladene Touren: `downloadTourOffline` lädt Landeskarte
+  und Luftbild rund um die Route, Zoom 13–16, 7 Tage), Ausschnitt zeigen,
   aktualisieren (holt Fehlendes), löschen mit Rückfrage. «Ausschnitt speichern» (`fsOffAreaOpen`/`fsOffAreaSave`): fester Rahmen auf der Startkarte,
   Landeskarte, Luftbild (beide vorgewählt) und/oder Winterkarte bis Zoom 16 («Sehr genau» aus = bis 15), Grösse geschätzt (`FS_OFF_KB`, höchstens `FS_OFF_MAX_TILES`), Topo-Bilder der
   Touren darin; schon Gespeichertes blass im Bild. Kacheln in IndexedDB `<Id>_z_x_y`, `<Id>_w_…` (Winter) bzw. `<Id>_l_…` (Luftbild, `fsOffPrefix`/`fsOffTileUrl`), Eintrag in `downloads` (kind 'area').
