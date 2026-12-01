@@ -100,7 +100,7 @@ aus anderen Apps übernehmen.
   3×3-Filter nach Munter (`FS_3X3`): im Bulletin der Tour Knopf «Check vor Ort» (Blatt mit vor Ort/Einzelhang, nichts gespeichert,
   `fs3x3Open`); im Termin Reiter «3×3» (nicht bei Wanderungen) mit allen drei Stufen, Haken für die Gruppe im Feld `check3x3` {id: Name, '' = abgehakt
   entfernt}, Auto-Hinweise aus Bulletin/Reduktionsmethode (`fs3x3Auto`); auf dem Tourenzettel im Winter als Liste. «Sonne auf der Abfahrt» (Skitour, `fsFirnHtml`:
-  Sonnenstand + Schatten der Berge aus dem Höhenmodell), «Beste Zeit» (`bestMonths`, sonst aus Begehungen, `fsTourSeasonText`),
+  Sonnenstand + Schatten der Berge aus dem Höhenmodell), «Beste Zeit» (nur eingetragen: `bestMonths`, `fsTourSeasonText`; nicht mehr aus Begehungen geschätzt),
   Zeit nach SAC-Formel für Touren ohne Zeitbedarf (`fsTourTimeEstimate`, Höhenmeter sonst aus dem Höhenmodell, `fs-time`).
   Wetter/Bedingungen/Bulletin gelten am Gipfel (`fsTourWxHtml`), auch für Touren nur mit Linie.
   Eigene Touren: Webcam-Streifen unter den Kennzahlen (`fsTourCamsHtml`, bis 6 Webcams entlang der ganzen Tour – gesucht um Gipfel und Start,
@@ -247,7 +247,8 @@ aus anderen Apps übernehmen.
 - Geteilte Punkte (alle Disziplinen, intern «Orte»): `orte/<id>` mit Art, Notiz, Foto, Stand-Datum. Entstehen beim
   Speichern einer Tour aus ihren Infrastruktur-Punkten (Parkplatz, Haltestelle, Wasser, Toilette, Biwak;
   `fsShareTourPoints`, abschaltbar pro Punkt mit `share: false`), die Tour selbst bleibt dabei unverändert
-  (`fromTour` am Ort), oder einzeln über «Punkt hier» → «Als geteilten Punkt speichern» (`fsOpenOrtForm`). Touren zeigen geteilte Punkte im Umkreis von 5 km («In der Nähe»). Alte Verweise
+  (`fromTour` am Ort), oder einzeln über «Punkt hier» → «Als geteilten Punkt speichern» (`fsOpenOrtForm`). Touren zeigen geteilte Punkte bis 1.5 km neben ihren Routen und Punkten («In der Nähe», `fsOrteNear`, `FS_ORT_ROUTE_KM`; Verknüpfen-Blatt bis 5 km);
+  «Von Tour lösen» blendet auch einen nur nahen Punkt dauerhaft aus (Feld `orteAus` der Tour, wieder verknüpft = wieder sichtbar). Alte Verweise
   `orte: [id]` gelten weiter. Ohne Eigentümer, frei änderbar.
 - Erfahrungen (Logbuch): Liste `erfahrungen` in der Tour (`id, by, date, at, text, photos`), Baustein
   «Erfahrungen» in `0-shared.js` (`fsErf*`). Neue und eigene Einträge direkt, Übernehmen in die
