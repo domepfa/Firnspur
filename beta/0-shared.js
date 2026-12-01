@@ -18834,12 +18834,7 @@ function fsTourSeasonMonths(t){
     const idx = t.bestMonths.map(k=> MONTHS.findIndex(m=> m.key === k)).filter(i=> i >= 0);
     return idx.length ? {months: new Set(idx), src: 'eingetragen', n: 0} : null;
   }
-  const dates = [].concat((t.completions || []).map(c=> c && c.date), (Array.isArray(t.erfahrungen) ? t.erfahrungen : []).map(e=> e && e.date)).filter(Boolean);
-  const seen = dates.map(d=> /^\d{4}-(\d{2})/.exec(String(d))).filter(Boolean).map(m=> +m[1] - 1).filter(i=> i >= 0 && i < 12);
-  if(!seen.length) return null;
-  const months = new Set();
-  seen.forEach(i=>{ months.add(i); months.add((i + 11) % 12); months.add((i + 1) % 12); });
-  return {months, core: new Set(seen), src: 'begangen', n: seen.length};
+  return null; // nur selbst eingetragen – aus Begehungen geschätzt war oft falsch
 }
 // passt die Tour in diesen Monat? true/false, null = unbekannt
 function fsTourSeasonFits(t){
@@ -21716,12 +21711,19 @@ function fsTourAnchors(t){
   if(line.length){ const a = line[0], z = line[line.length - 1]; [a, z].forEach(q=>{ const lat = Array.isArray(q) ? q[0] : q.lat, lon = Array.isArray(q) ? q[1] : (q.lon != null ? q.lon : q.lng); if(isFinite(lat) && isFinite(lon)) pts.push({lat:+lat, lon:+lon}); }); }
   return pts;
 }
+// In der Nähe: ohne Angabe bis FS_ORT_ROUTE_KM neben einer Route bzw. einem Punkt der Tour (nicht mehr 5 km um den Gipfel:
+// sonst kam z. B. der Parkplatz im Tal auf der anderen Seite); «Von Tour lösen» merkt die Tour in orteAus
+const FS_ORT_ROUTE_KM = 1.5;
 function fsOrteNear(t, km){
-  const anchors = fsTourAnchors(t);
-  const linked = Array.isArray(t.orte) ? t.orte : [];
-  return fsOrteAll().filter(o=> linked.indexOf(o.id) < 0 && isFinite(o.lat) && isFinite(o.lon))
+  let anchors = fsTourAnchors(t);
+  if(!km){
+    const line = []; try{ fsTourRoutes(t).forEach(r=>{ const c = r.coords || []; const step = Math.max(1, Math.floor(c.length / 150)); c.forEach((q, i)=>{ if(i % step === 0 || i === c.length - 1){ const lat = Array.isArray(q) ? q[0] : q.lat, lon = Array.isArray(q) ? q[1] : (q.lon != null ? q.lon : q.lng); if(isFinite(lat) && isFinite(lon)) line.push({lat: +lat, lon: +lon}); } }); }); }catch(e){}
+    anchors = anchors.concat(line);
+  }
+  const linked = Array.isArray(t.orte) ? t.orte : [], off = Array.isArray(t.orteAus) ? t.orteAus : [];
+  return fsOrteAll().filter(o=> linked.indexOf(o.id) < 0 && off.indexOf(o.id) < 0 && isFinite(o.lat) && isFinite(o.lon))
     .map(o=> ({o, d: anchors.length ? Math.min(...anchors.map(a=> fsKm(a, o))) : Infinity}))
-    .filter(x=> x.d <= (km || FS_ORT_NEAR_KM)).sort((a, b)=> a.d - b.d).map(x=> x.o);
+    .filter(x=> x.d <= (km || FS_ORT_ROUTE_KM)).sort((a, b)=> a.d - b.d).map(x=> x.o);
 }
 function fsStandText(o){
   if(!o.stand) return '';
@@ -21780,6 +21782,7 @@ async function fsShareTourPoints(t){
 }
 async function fsTourSetOrte(t, ids){
   t.orte = ids;
+  if(Array.isArray(t.orteAus)) t.orteAus = t.orteAus.filter(x=> ids.indexOf(x) < 0); // wieder verknüpft = nicht mehr ausgeblendet
   t.updatedAt = new Date().toISOString();
   t.updatedBy = state.myName;
   const ok = await saveTourCloud(t).catch(()=> false);
@@ -21832,6 +21835,8 @@ function fsOpenOrt(id, tourId){
   q('[data-act="fs-ort-edit"]').addEventListener('click', ()=>{ closeTopOverlayLayer(); fsOpenOrtForm(Object.assign({}, o)); });
   if(q('[data-act="fs-ort-unlink"]')) q('[data-act="fs-ort-unlink"]').addEventListener('click', async ()=>{
     closeTopOverlayLayer();
+    // auch einen nur «in der Nähe» gezeigten Punkt dauerhaft weglassen
+    t.orteAus = Array.from(new Set([...(Array.isArray(t.orteAus) ? t.orteAus : []), o.id]));
     await fsTourSetOrte(t, (t.orte || []).filter(x=> x !== o.id));
     showToast('Ort von der Tour gelöst.');
   });
@@ -21843,7 +21848,7 @@ function fsOpenOrt(id, tourId){
 function fsOpenOrtLink(tourId){
   const t = (state.tours || []).find(x=> x.id === tourId);
   if(!t) return;
-  const near = fsOrteNear(t);
+  const near = fsOrteNear(t, FS_ORT_NEAR_KM);
   const pts = (t.points || []).map((p, i)=> ({p, i})).filter(x=> isFinite(x.p.lat) && isFinite(x.p.lon));
   const ov = fsSheet(`<button type="button" class="x-btn" data-close aria-label="Schliessen">×</button>
     <h3 class="fs-td-h">Ort verknüpfen</h3>
@@ -24256,13 +24261,13 @@ function fsScanCardHtml(res, k){
 }
 
 /* ===== Tourenansicht: Abschnitte und Sprungleiste =====
-   Reihenfolge: Bilder · Kennzahlen/Status · Beschreibung · Orte · Bedingungen · Anreise · Mehr.
+   Reihenfolge: Bilder · Kennzahlen/Status · Beschreibung · Orte · Bedingungen · Anreise · Mehr · Logbuch.
    Leere Abschnitte fallen weg; die Sprungleiste zeigt nur, was es gibt. */
 // [Schlüssel, Titel, kurzer Name in der Sprungleiste, Icon]
 const FS_TD_SECTIONS = [
-  ['beschreibung', 'Beschreibung', 'Info', 'note'], ['erfahrungen', 'Erfahrungen', 'Logbuch', 'users'], ['orte', 'Orte', 'Orte', 'pin'],
+  ['beschreibung', 'Beschreibung', 'Info', 'note'], ['orte', 'Orte', 'Orte', 'pin'],
   ['bedingungen', 'Wetter', 'Wetter', 'partly'], ['anreise', 'Anreise', 'Anreise', 'car'],
-  ['mehr', 'Mehr', 'Mehr', 'more']
+  ['mehr', 'Mehr', 'Mehr', 'more'], ['erfahrungen', 'Erfahrungen', 'Logbuch', 'users'] // Logbuch zuunterst
 ];
 function fsTdSection(key, id, inner, title){
   // inner: HTML oder {html, editOnly} – editOnly: nur im Bearbeiten-Modus sichtbar (z. B. leeres Logbuch)
