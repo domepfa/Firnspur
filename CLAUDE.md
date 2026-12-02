@@ -282,6 +282,8 @@ aus anderen Apps übernehmen.
   seiner Höhe, ohne Höhe nimmt Open-Meteo die Geländehöhe; Schnee/Regen getrennt), Nullgrad und Höhenwind einmal darunter.
   Letzter Stand auf dem Gerät (`fs-lage-last`, 30 Tage) wird ohne Netz gezeigt («Ohne Netz – Stand vom …»). Der alte Wetterblock darunter hat nur noch
   «MeteoSchweiz öffnen» und «Für unterwegs speichern» (`weatherSnapshot` im Termin, für alle und den Tourenzettel).
+- Termin «Für unterwegs» (Knopf in der Termin-Ansicht, `fsAgendaOffline`): alle Touren des Termins wie «Für unterwegs» der Tour, dazu eigene GPX-Routen und
+  Treffpunkte als Eintrag `ag_<Termin-Id>`; 10 Tage.
 - Treffpunkte im Termin: Liste `meets` [{id, time, place, who, lat, lon}] (Formular `fsMeetsFieldHtml`/`fsMeetsCollect`, je Treffpunkt Zeit, Ort, Wer,
   Ort suchen/auf Karte, «+ Weiterer Treffpunkt»); lesen immer über `fsAgendaMeets` (alte Termine: aus `meetingPoint`/`meetingLat/Lon`).
   Die alten Felder spiegeln beim Speichern den ersten Treffpunkt (Anfahrt-Route, ältere Geräte).
