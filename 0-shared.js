@@ -4391,6 +4391,7 @@ async function fsSlfFetchBulletin(){
     if(a.ok && b.ok) return {regions: await a.json(), bd: await b.json()};
   }catch(e){}
   if(viaDaten) return {regions: viaDaten.regions, bd: viaDaten.bulletin}; // älter als 3 h, aber besser als nichts
+  try{ const sn = await idbGet('downloads', '__slfsnap'); if(sn && sn.regions && sn.bd) return {regions: sn.regions, bd: sn.bd, snapAt: sn.at}; }catch(e){} // für unterwegs gespeichert
   throw new Error('Lawinenbulletin gerade nicht abrufbar (SLF nicht erreichbar).');
 }
 // SLF-Bulletin für einen Punkt, nur wenn es am Tourtag (Morgen) gilt – sonst null
@@ -16380,6 +16381,8 @@ function fsBergwetterHtml(t){
   state._bw = state._bw || {};
   const key = t.id + ':' + sites.map(x=> x.lat.toFixed(3) + ',' + x.lon.toFixed(3) + ',' + (x.ele || '')).join(';');
   let c = state._bw[key];
+  // Ohne Netz: Stand aus «Für unterwegs» (fsOffWxSave)
+  if(!c && navigator.onLine === false){ try{ const sn = JSON.parse(localStorage.getItem('fs-bw-off-' + t.id) || 'null'); if(sn && sn.rows && sn.rows.length) c = state._bw[key] = {status: 'ok', at: sn.at, rows: sn.rows, snap: true}; }catch(e){} }
   if(!c || (c.status === 'ok' && Date.now() - c.at > 60 * 60e3) || (c.status === 'error' && navigator.onLine !== false && Date.now() - c.at > 60e3)){
     const prev = c && c.status === 'ok' ? c : null;
     c = state._bw[key] = prev ? Object.assign({}, prev, {refreshing: true}) : {status:'loading'};
@@ -16388,7 +16391,7 @@ function fsBergwetterHtml(t){
       fsRenderSoon();
     }).catch(()=>{ state._bw[key] = prev || {status:'error', at: Date.now()}; fsRenderSoon(); });
   }
-  const head = '<h4>Bergwetter</h4>';
+  const head = '<h4>Bergwetter</h4>' + (c.snap ? `<p class="hint fs-cond-offline">Für unterwegs gespeichert – Stand ${esc(new Date(c.at).toLocaleString('de-CH', {weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}))}</p>` : '');
   if(c.status === 'loading') return `<div class="detail-section fs-bw">${head}<p class="hint">Lädt…</p></div>`;
   if(c.status !== 'ok') return `<div class="detail-section fs-bw">${head}<p class="hint">${navigator.onLine === false ? 'Offline – das Bergwetter erscheint, sobald wieder Internet da ist.' : 'Bergwetter gerade nicht verfügbar.'}</p></div>`;
   const now = new Date();
@@ -21111,6 +21114,8 @@ function computeOfflineTileList(allCoords){
 }
 
 async function deleteTourOfflineData(offlineId){
+  try{ const rec = await idbGet('downloads', offlineId); if(rec && rec.photoUrls && rec.photoUrls.length && typeof caches !== 'undefined'){ const c = await caches.open(FS_PHOTO_CACHE); for(const u of rec.photoUrls) await c.delete(u); } }catch(e){}
+  try{ localStorage.removeItem('fs-bw-off-' + offlineId); }catch(e){}
   await idbDeleteByPrefix('tiles', offlineId + '_');
   await idbDeleteByPrefix('images', offlineId + '_');
   await idbDeleteKey('downloads', offlineId);
@@ -21163,6 +21168,7 @@ async function cleanupExpiredOfflineDownloads(){
     const now = Date.now();
     for(const entry of all){
       const v = entry.value;
+      if(entry.key === '__slfsnap'){ if(!v || !v.at || now - v.at > OFFLINE_DAYS * 864e5) await idbDeleteKey('downloads', entry.key); continue; } // Bulletin-Stand: auch höchstens 10 Tage
       // Höchstens 10 Tage ab dem Speichern (ältere Ausschnitte galten ein Jahr); die kleine Übersichtskarte der Schweiz bleibt
       if(v && entry.key !== FS_OVERVIEW_ID && v.downloadedAt && v.expiresAt > v.downloadedAt + OFFLINE_DAYS * 864e5 && !v.extended){
         v.expiresAt = Math.max(v.downloadedAt + OFFLINE_DAYS * 864e5, now + 864e5); // ältere bekommen noch einen Tag Frist
@@ -21175,15 +21181,33 @@ async function cleanupExpiredOfflineDownloads(){
   }catch(e){ /* Offline-Speicher evtl. nicht verfügbar – kein Problem, still ignorieren */ }
 }
 
+// «Für unterwegs»: alles für draussen in einem Klick – Karten entlang aller Routen (Landeskarte, Luftbild, im Winter auch die
+// Winterkarte), Topo-Bilder, Fotos aus dem Logbuch und der Punkte in der Nähe, Bergwetter und Lawinenbulletin mit Stand; 10 Tage
+const FS_PHOTO_CACHE = 'fs-photos-v1'; // sw.js liefert Fotos von Firebase Storage offline aus diesem Speicher
+async function fsOffWxSave(t){
+  try{ const sites = fsBwSites(t); if(sites.length){ const rows = await fsBwFetch(sites); if(rows && rows.length) localStorage.setItem('fs-bw-off-' + t.id, JSON.stringify({at: Date.now(), rows})); } }catch(e){}
+  try{ const b = await fsSlfFetchBulletin(); if(b && b.regions && b.bd && !b.snapAt) await idbPut('downloads', '__slfsnap', {at: Date.now(), regions: b.regions, bd: b.bd}); }catch(e){}
+}
+function fsOffPhotoUrls(t){
+  const urls = [];
+  (Array.isArray(t.erfahrungen) ? t.erfahrungen : []).forEach(e=> (e && e.photos || []).forEach(p=>{ if(p && p.url) urls.push(p.url); }));
+  try{ fsTourShowOrteIds(t).map(fsOrtById).forEach(o=>{ if(o && o.photo && o.photo.url) urls.push(o.photo.url); }); }catch(e){}
+  return urls.filter((u, i)=> urls.indexOf(u) === i).slice(0, 60);
+}
 async function downloadTourOffline(offlineId, tourName, allCoords, images, onProgress){
   await deleteTourOfflineData(offlineId);
-  const tileList = computeOfflineTileList(allCoords || []);
+  const tour = (state.tours || []).find(x=> x.id === offlineId) || null;
+  allCoords = (allCoords || []).slice();
+  if(tour){ try{ fsTourRoutes(tour).forEach(r=> (r.coords || []).forEach(c=> allCoords.push(Array.isArray(c) ? c : [c.lat, c.lon != null ? c.lon : c.lng]))); }catch(e){} } // auch weitere Routen
+  const tileList = computeOfflineTileList(allCoords);
   if(!tileList.length && (!images || !images.length)) throw new Error('Weder Standortdaten noch Topo-Bilder zum Herunterladen vorhanden.');
   if(tileList.length > OFFLINE_MAX_TILES) throw new Error('Das abgedeckte Gebiet ist zu gross für den Offline-Download (mehr als ' + OFFLINE_MAX_TILES + ' Kartenkacheln).');
   // Landeskarte und Luftbild (Steine, Wald, Rinnen erkennt man im Luftbild besser); Schlüssel wie bei den Ausschnitten (fsOffPrefix)
-  const layers = ['karte', 'luftbild'];
+  const mo = new Date().getMonth(), winter = fsAppKey() === 'firnspur' && (mo >= 10 || mo <= 4); // Skitour Nov–Mai: auch die Winterkarte
+  const layers = winter ? ['karte', 'luftbild', 'winter'] : ['karte', 'luftbild'];
+  const photos = tour ? fsOffPhotoUrls(tour) : [];
   const jobs = []; layers.forEach(l=> tileList.forEach(t=> jobs.push([l, t])));
-  const totalSteps = jobs.length + (images ? images.length : 0);
+  const totalSteps = jobs.length + (images ? images.length : 0) + photos.length + (tour ? 1 : 0);
   let done = 0, ji = 0;
   const work = async ()=>{
     while(ji < jobs.length){
@@ -21210,9 +21234,17 @@ async function downloadTourOffline(offlineId, tourName, allCoords, images, onPro
       if(onProgress) onProgress(done, totalSteps);
     }
   }
+  // Fotos (Logbuch, Punkte in der Nähe): in den Foto-Speicher, den sw.js offline ausliefert
+  if(photos.length){
+    try{
+      const cache = await caches.open(FS_PHOTO_CACHE);
+      for(const u of photos){ try{ if(!(await cache.match(u))){ const r = await fetch(u, {mode: 'cors'}); if(r.ok) await cache.put(u, r); } }catch(e){} done++; if(onProgress) onProgress(done, totalSteps); }
+    }catch(e){}
+  }
+  if(tour){ await fsOffWxSave(tour); done++; if(onProgress) onProgress(done, totalSteps); }
   const now = Date.now();
   const expiresAt = now + OFFLINE_DAYS*24*60*60*1000;
-  await idbPut('downloads', offlineId, { offlineId, tourName, downloadedAt: now, expiresAt, tileCount: jobs.length, layers, imageCount: (images?images.length:0) });
+  await idbPut('downloads', offlineId, { offlineId, tourName, downloadedAt: now, expiresAt, tileCount: jobs.length, layers, imageCount: (images?images.length:0), photoUrls: photos, wx: !!tour });
   return true;
 }
 
@@ -25117,7 +25149,7 @@ async function refreshOfflineSectionUI(offlineId){
     `;
   }else{
     bodyEl.innerHTML = `
-      <p style="font-size:13px; color:var(--ink-soft); margin:0 0 8px 0;">Lädt Landeskarte und Luftbild rund um die Route und die Bilder herunter, ${OFFLINE_DAYS} Tage offline verfügbar – praktisch, bevor's losgeht.</p>
+      <p style="font-size:13px; color:var(--ink-soft); margin:0 0 8px 0;">Lädt alles für unterwegs: Karten entlang der Routen, Bilder, Bergwetter und Lawinenbulletin mit Stand – ${OFFLINE_DAYS} Tage offline verfügbar – praktisch, bevor's losgeht.</p>
       <button type="button" class="btn secondary" id="download-offline-btn-${offlineId}" data-act="download-offline" data-offline-id="${offlineId}">${fsIconHtml('download')}Für unterwegs herunterladen</button>
     `;
   }
