@@ -21005,7 +21005,7 @@ function openImageCropDialog(file){
 
 /* ================= Offline-Download für unterwegs (Kartenkacheln + Bilder, 7 Tage) ================= */
 const OFFLINE_DB_NAME = 'bergtourenbeta-offline';
-const OFFLINE_DAYS = 7;
+const OFFLINE_DAYS = 10; // «Für unterwegs»: reicht für eine Tourenwoche, sammelt sich über den Winter nicht an
 const OFFLINE_ZOOMS = [13, 14, 15, 16];
 const OFFLINE_MAX_TILES = 500;
 
