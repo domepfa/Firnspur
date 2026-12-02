@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bergtouren-shell-v377';
+const CACHE_NAME = 'bergtouren-shell-v378';
 const SHELL_ASSETS = [
   './', './index.html', './fixseil.html', './wandern.html', './0-shared.js', './0-ski-wandern.js', './look.css', './0-geo-ch.js',
   './manifest.json', './manifest-fixseil.json', './manifest-wandern.json', './wandern-hero.jpg',
@@ -47,6 +47,7 @@ async function handleShareTarget(request, redirectPage){
 // Kartenbibliotheken (feste Versionen) in einem eigenen Speicher, der Updates der App übersteht –
 // sonst lud jedes Update MapLibre/Leaflet neu, und die Karte wartete beim ersten Start darauf.
 const LIB_CACHE = 'bergtouren-libs-v1';
+const PHOTO_CACHE = 'fs-photos-v1'; // «Für unterwegs»: Fotos (Firebase Storage), von der App abgelegt
 const isLibUrl = (u) => u.startsWith('https://unpkg.com/leaflet@1.9.4/') || u.startsWith('https://unpkg.com/maplibre-gl@4.7.1/');
 
 self.addEventListener('install', (e) => {
@@ -69,7 +70,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== LIB_CACHE && k !== SHARE_CACHE && !k.startsWith('bergtouren-beta-shell-')).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== LIB_CACHE && k !== SHARE_CACHE && k !== PHOTO_CACHE && !k.startsWith('bergtouren-beta-shell-')).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();
@@ -87,6 +88,11 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
+  // Fotos, die «Für unterwegs» gespeichert hat: aus dem Speicher (offline), sonst Netz – nichts Neues ablegen
+  if (e.request.method === 'GET' && url.hostname === 'firebasestorage.googleapis.com') {
+    e.respondWith(caches.open(PHOTO_CACHE).then((c) => c.match(e.request.url).then((hit) => hit || fetch(e.request))));
+    return;
+  }
   // Leaflet (Kartenbibliothek) ist die einzige externe Quelle, die wir dauerhaft
   // zwischenspeichern — ohne sie startet die Kartenansicht offline gar nicht erst.
   const isLeaflet = e.request.url.startsWith('https://unpkg.com/leaflet@1.9.4/') || e.request.url.startsWith('https://unpkg.com/maplibre-gl@4.7.1/'); // Kartenbibliotheken (MapLibre; Leaflet nur noch für die Druckansicht)
