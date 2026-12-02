@@ -3687,6 +3687,7 @@ function agendaDetailHtml(id){
       <button class="btn secondary" data-act="toggle-participation" data-id="${a.id}">${joined ? '↺ Absagen (nicht mehr dabei)' : '✓ Ich bin dabei'}</button>
       <button class="btn secondary" data-act="edit-agenda" data-id="${a.id}">${fsIconHtml('edit')} Bearbeiten</button>
       <button class="btn secondary" data-act="print-tourenzettel" data-id="${a.id}">${fsIconHtml('note')} Tourenzettel teilen</button>
+      <button class="btn secondary" data-act="fs-agenda-offline" data-id="${a.id}">${fsIconHtml('download')} Für unterwegs</button>
       <button class="btn secondary" data-act="fs-versions" data-id="${a.id}" data-path="${esc(AGENDA_PATH + '/' + a.id)}">${fsIconHtml('clock')} Frühere Versionen</button>
     </div>
     <div id="delete-agenda-zone" style="margin-top:22px; padding-top:16px; border-top:1px solid var(--line); text-align:right;">
@@ -3765,6 +3766,34 @@ function fsAgendaBtnSync(){
   if(b.dataset.ic !== want){ b.dataset.ic = want; b.innerHTML = fsIconHtml(want) + (inAg ? 'Schliessen' : 'Agenda'); }
   b.setAttribute('aria-label', inAg ? 'Agenda schliessen, zurück zur Karte' : 'Agenda');
 }
+// Termin «Für unterwegs»: alle Touren des Termins wie bei der Tour (Karten, Bilder, Wetter, Bulletin), dazu eigene GPX-Routen
+// und Treffpunkte des Termins als eigener Eintrag – 10 Tage. Der Tourenzettel geht ohnehin offline (Daten auf dem Gerät).
+async function fsAgendaOffline(id, btn){
+  const a = (state.agenda || []).find(x=> x.id === id); if(!a) return;
+  const tours = fsAgendaTourRefs(a);
+  const old = btn ? btn.innerHTML : '';
+  const jobs = tours.map(t=>{
+    const coords = []; (t.points || []).forEach(p=>{ if(isFinite(+p.lat) && isFinite(+p.lon)) coords.push([+p.lat, +p.lon]); });
+    try{ fsTourRoutes(t).forEach(r=> (r.coords || []).forEach(c=> coords.push(Array.isArray(c) ? c : [c.lat, c.lon != null ? c.lon : c.lng]))); }catch(e){}
+    return {id: t.id, name: t.name, coords, images: t.topoImages || []};
+  });
+  const extra = []; (a.ownRoutes || []).forEach(o=> (o.coords || []).forEach(c=> extra.push(c)));
+  fsAgendaMeets(a).forEach(m=>{ if(m.lat != null && m.lon != null) extra.push([+m.lat, +m.lon]); });
+  if(extra.length) jobs.push({id: 'ag_' + a.id, name: 'Termin ' + (fsAgendaTitle(a) || ''), coords: extra, images: []});
+  if(!jobs.length){ showToast('Dieser Termin hat noch keine Tour mit Karte.', true); return; }
+  if(btn) btn.disabled = true;
+  let ok = 0;
+  for(let i = 0; i < jobs.length; i++){
+    const j = jobs[i];
+    try{
+      await downloadTourOffline(j.id, j.name, j.coords, j.images, (d, tot)=>{ if(btn) btn.textContent = 'Lädt ' + (i + 1) + ' von ' + jobs.length + ' … ' + Math.round(d / tot * 100) + '%'; });
+      ok++;
+    }catch(e){ showToast('«' + j.name + '»: ' + (e && e.message ? e.message : e), true); }
+  }
+  if(btn){ btn.disabled = false; btn.innerHTML = old; }
+  if(ok) showToast(ok === jobs.length ? 'Termin ist für unterwegs bereit (' + OFFLINE_DAYS + ' Tage).' : ok + ' von ' + jobs.length + ' geladen.');
+}
+document.addEventListener('click', (e)=>{ const b = e.target.closest && e.target.closest('[data-act="fs-agenda-offline"]'); if(!b) return; e.preventDefault(); e.stopPropagation(); fsAgendaOffline(b.getAttribute('data-id'), b); }, true);
 // Ziele auf dem Tourenzettel: «tour:<id>» oder «pt:<lat>,<lon>,<Name>»
 function fsTzGoTour(ref){ const t = ref ? findAgendaLinkedTour(ref) : null; return t ? 'tour:' + t.id : ''; }
 function fsTzGoPt(lat, lon, name){ return isFinite(+lat) && isFinite(+lon) ? 'pt:' + (+lat).toFixed(6) + ',' + (+lon).toFixed(6) + ',' + String(name || '').replace(/,/g, ' ') : ''; }
