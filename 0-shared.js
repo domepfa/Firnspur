@@ -21162,6 +21162,12 @@ async function cleanupExpiredOfflineDownloads(){
     const all = await idbGetAllEntries('downloads');
     const now = Date.now();
     for(const entry of all){
+      const v = entry.value;
+      // Höchstens 10 Tage ab dem Speichern (ältere Ausschnitte galten ein Jahr); die kleine Übersichtskarte der Schweiz bleibt
+      if(v && entry.key !== FS_OVERVIEW_ID && v.downloadedAt && v.expiresAt > v.downloadedAt + OFFLINE_DAYS * 864e5 && !v.extended){
+        v.expiresAt = Math.max(v.downloadedAt + OFFLINE_DAYS * 864e5, now + 864e5); // ältere bekommen noch einen Tag Frist
+        try{ await idbPut('downloads', entry.key, v); }catch(e){}
+      }
       if(entry.value && entry.value.expiresAt < now){
         await deleteTourOfflineData(entry.key);
       }
@@ -26606,6 +26612,7 @@ function fsOffTileList(bb, zmax){
   }
   return out;
 }
+function fsOffLeft(exp){ const d = Math.ceil((exp - Date.now()) / 864e5); return d <= 0 ? 'abgelaufen' : d === 1 ? 'noch 1 Tag' : 'noch ' + d + ' Tage'; }
 function fsOffFmtMb(kb){ const mb = kb / 1024; return mb < 10 ? mb.toFixed(1).replace('.0', '') + ' MB' : Math.round(mb) + ' MB'; }
 function fsOffAreaOpen(pre){
   const ml = fsHomeMap;
@@ -26733,7 +26740,7 @@ async function fsOffAreaSave(st, replaceId){
     }
   }
   const now = Date.now(), complete = !st.stop && ok >= jobs.length * 0.95;
-  try{ await idbPut('downloads', id, {offlineId: id, kind: 'area', tourName: name, bbox: bb, layers: st.layers, zmax: st.zmax, downloadedAt: now, expiresAt: now + 365 * 864e5, tileCount: ok, imageCount: 0, complete}); }catch(e){}
+  try{ await idbPut('downloads', id, {offlineId: id, kind: 'area', tourName: name, bbox: bb, layers: st.layers, zmax: st.zmax, downloadedAt: now, expiresAt: now + OFFLINE_DAYS * 864e5, tileCount: ok, imageCount: 0, complete}); }catch(e){} // alles höchstens 10 Tage
   fsmOfflineIds = null;
   st.busy = false;
   if(st.stop && fsOffSt !== st){ showToast('Abgebrochen – ' + ok + ' Kacheln sind gespeichert.'); return; }
@@ -26816,14 +26823,15 @@ async function fsOffListOpen(){
   const row = e=>{
     const v = e.value, area = v.kind === 'area';
     return `<div class="fs-off-row" data-id="${esc(e.key)}">
-      <div class="fs-off-row-t"><b>${esc(v.tourName || 'Karte')}</b><small>${area ? (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') : 'Tour · ' + (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ')} · ${esc(new Date(v.downloadedAt).toLocaleDateString('de-CH'))} · ${fsOffFmtMb(kbOf(v))}${v.complete === false ? ' · unvollständig' : ''}</small></div>
+      <div class="fs-off-row-t"><b>${esc(v.tourName || 'Karte')}</b><small>${area ? (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ') : 'Tour · ' + (v.layers || ['karte']).map(l=> FS_OFF_LBL[l] || l).join(' + ')} · ${fsOffFmtMb(kbOf(v))} · ${esc(fsOffLeft(v.expiresAt))}${v.complete === false ? ' · unvollständig' : ''}</small></div>
+      <button type="button" class="fs-icon-btn" data-ext aria-label="Um 10 Tage verlängern" title="Um ${OFFLINE_DAYS} Tage verlängern">${fsIconHtml('refresh')}</button>
       ${area ? `<button type="button" class="fs-icon-btn" data-show aria-label="Auf der Karte zeigen">${fsIconHtml('map')}</button><button type="button" class="fs-icon-btn" data-upd aria-label="Aktualisieren">${fsIconHtml('download')}</button>` : ''}
       <button type="button" class="fs-icon-btn" data-del aria-label="Löschen">${fsIconHtml('trash')}</button>
     </div>`;
   };
   const ov = fsSheet(`<button type="button" class="x-btn" data-close aria-label="Schliessen">×</button>
     <h3 class="fs-season-h">Offline-Karten</h3>
-    <p class="fs-season-p">Gespeicherte Karten gehen auch ohne Netz, z. B. in der Hütte.</p>
+    <p class="fs-season-p">Gespeicherte Karten gehen auch ohne Netz, z. B. in der Hütte. Alles bleibt höchstens ${OFFLINE_DAYS} Tage auf dem Gerät${all.length ? ' – zusammen ca. ' + fsOffFmtMb(all.reduce((a, e)=> a + kbOf(e.value), 0)) : ''}.</p>
     <div class="fs-off-top"><button type="button" class="btn fs-off-new" data-new>${fsIconHtml('plus')}Ausschnitt speichern</button>${all.length ? `<button type="button" class="btn secondary" data-all>${fsIconHtml('map')}Alle auf der Karte</button>` : ''}</div>
     <div class="fs-off-list">${all.length ? all.map(row).join('') : '<p class="hint">Noch nichts gespeichert.</p>'}</div>`);
   const close = ()=>{ const b = ov.querySelector('[data-close]'); if(b) b.click(); };
@@ -26836,6 +26844,13 @@ async function fsOffListOpen(){
       if(!confirm('«' + (v.tourName || 'Karte') + '» vom Gerät löschen?')) return;
       try{ await deleteTourOfflineData(id); }catch(err){}
       fsmOfflineIds = null; r.remove(); showToast('Gelöscht.');
+    });
+    const ext = r.querySelector('[data-ext]');
+    if(ext) ext.addEventListener('click', async ()=>{
+      v.expiresAt = Date.now() + OFFLINE_DAYS * 864e5; v.extended = true;
+      try{ await idbPut('downloads', id, v); }catch(err){}
+      fsmOfflineIds = null; const sm = r.querySelector('small'); if(sm) sm.textContent = sm.textContent.replace(/noch [^·]*$|abgelaufen$/, fsOffLeft(v.expiresAt));
+      showToast('Verlängert: ' + fsOffLeft(v.expiresAt) + '.');
     });
     const upd = r.querySelector('[data-upd]');
     if(upd) upd.addEventListener('click', ()=>{ close(); setTimeout(()=> fsOffAreaOpen({id, name: v.tourName, bbox: v.bbox, layers: v.layers, zmax: v.zmax}), 80); });

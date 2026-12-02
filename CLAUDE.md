@@ -179,6 +179,8 @@ aus anderen Apps übernehmen.
   aktualisieren (holt Fehlendes), löschen mit Rückfrage. «Ausschnitt speichern» (`fsOffAreaOpen`/`fsOffAreaSave`): fester Rahmen auf der Startkarte,
   Landeskarte, Luftbild (beide vorgewählt) und/oder Winterkarte bis Zoom 16 («Sehr genau» aus = bis 15), Grösse geschätzt (`FS_OFF_KB`, höchstens `FS_OFF_MAX_TILES`), Topo-Bilder der
   Touren darin; schon Gespeichertes blass im Bild. Kacheln in IndexedDB `<Id>_z_x_y`, `<Id>_w_…` (Winter) bzw. `<Id>_l_…` (Luftbild, `fsOffPrefix`/`fsOffTileUrl`), Eintrag in `downloads` (kind 'area').
+  Alles höchstens 10 Tage (`OFFLINE_DAYS`; ältere Einträge kürzt `cleanupExpiredOfflineDownloads`, nur die kleine Übersicht der Schweiz bleibt länger);
+  Liste mit Grösse, «noch X Tage», Summe und «Verlängern» (wieder 10 Tage, `fsOffLeft`).
   Protokoll `fsoff://karte|winter|luftbild/…`: zuerst gespeicherte Kacheln, sonst Netz, ohne Netz gröbere Kachel vergrössert.
   «Alle auf der Karte» (`fsOffCoverOpen`/`fsOffCover`): Ausschnitte als Rahmen, Touren als Band, Schild mit Name/Karten/Datum, antippen = Aktualisieren/Löschen (`fsOffCoverItem`).
 - In den App-Dateien: Laden/Offline-Cache, Actions, Ansichten (Touren, Hütten, Gebiete),
