@@ -7,8 +7,9 @@ aus anderen Apps übernehmen.
 ## Arbeitsweise
 - Erst kurz nachfragen, dann bauen. Kurze Antworten, auf Deutsch (Schweizer Schreibweise, «ss»).
   Lieber eine Empfehlung als lange Optionslisten.
-- Neues zuerst in `beta/` bauen und im Browser testen (Handygrösse, Screenshot anschauen).
-  In die Haupt-App erst nach Freigabe: `bash tools/promote-beta.sh`.
+- Direkt in der Haupt-App (Repo-Wurzel) bauen und im Browser testen (Handygrösse, Screenshot anschauen).
+  Kein Umweg mehr über `beta/` (wird nicht mehr gepflegt). Bei jeder Änderung an App-Dateien die
+  Cache-Version in `sw.js` hochzählen (`bergtouren-shell-vN`), damit die Handys die neue Version laden.
 - Jeder Schritt ein eigener PR mit Squash-Merge.
 - Zweck und Umbau-Plan der App stehen in `docs/konzept.md` – neue Funktionen daran ausrichten.
 
@@ -29,12 +30,11 @@ aus anderen Apps übernehmen.
   und Gebiete, Abgeschlossen, Export/Import, render).
 - `look.css`: gemeinsamer Look. `0-geo-ch.js`: statische Geodaten für den Kartenstreifen.
 - `sw.js`: Offline-Speicher (Netz zuerst, offline gilt jede Adresse der Seite).
-- `beta/` enthält dieselben Dateien; `promote-beta.sh` kopiert sie in die Wurzel und zählt die
-  Cache-Version in `sw.js` hoch (`sw.js` selbst wird nicht kopiert).
+- `beta/`: alte Testkopie, wird nicht mehr gepflegt (nicht dort bauen, `promote-beta.sh` nicht mehr benutzen).
 
 ## Code finden (statt ganze Dateien lesen)
 - Alle Dateien sind in Abschnitte mit `/* ===== Titel ===== */` gegliedert. Inhaltsverzeichnis
-  mit Zeilennummern: `grep -n '^\s*/\* ===' beta/0-shared.js` (genauso für die HTML-Dateien
+  mit Zeilennummern: `grep -n '^\s*/\* ===' 0-shared.js` (genauso für die HTML-Dateien
   und `look.css`). Danach nur den passenden Abschnitt lesen.
 - Wichtige Bereiche in `0-shared.js`: Firebase (`fbGet`, `fbSet`, `fbPathOk`), Rettung aus dem
   Gerätespeicher, Versionen, GPX, Agenda, Notfallkarte, Karten (MapLibre `fsm*`, Leaflet-Ersatz
@@ -189,7 +189,7 @@ aus anderen Apps übernehmen.
   Modal rendering (Formulare), Event wiring, Init.
 
 ## Testen
-- `node tools/smoke-test.mjs` (oder `… beta`): öffnet alle Disziplinen in Handygrösse in Chromium,
+- `node tools/smoke-test.mjs main`: öffnet alle Disziplinen in Handygrösse in Chromium,
   ohne Internet (Firebase wird mit `vorlage/*.json` simuliert, nichts wird geschrieben). Prüft:
   keine JS-Fehler, Touren sichtbar, lokale Kopie unter dem richtigen Schlüssel, Tour über das
   Formular bearbeiten und speichern (kein Feld geht verloren, alte Fassung unter `versions/`),
