@@ -10967,7 +10967,8 @@ function geojsonToLatLngs(geometry){
 // aneinanderzuhängen (gab gerade Sprünge). Die SAC-Teilstücke zeigen alle Richtung Gipfel und treffen sich an
 // Knoten: Gipfel = Knoten, an dem nur Teile enden. Von jedem Anfang (dort beginnt nur ein Teil) bis zum Gipfel
 // folgen = eine Route. Ohne eindeutigen Gipfel: Teile so verketten, dass die Lücken möglichst klein sind.
-function fsMultiLineRoutes(parts){
+function fsMultiLineRoutes(parts, maxGap){
+  if(!(maxGap > 0)) maxGap = 300;
   parts = (parts || []).map(p=> (p || []).map(c=> [+c[1], +c[0]]).filter(c=> isFinite(c[0]) && isFinite(c[1]))).filter(p=> p.length > 1);
   if(parts.length <= 1) return parts.map(c=> ({coords: c}));
   const nodes = [], node = (c)=>{ for(let i = 0; i < nodes.length; i++) if(fsGeoDist(nodes[i][0], nodes[i][1], c[0], c[1]) < 25) return i; nodes.push(c); return nodes.length - 1; };
@@ -10986,15 +10987,35 @@ function fsMultiLineRoutes(parts){
     E.forEach(e=>{ if(!used.has(e)) routes.push({coords: e.p.slice()}); }); // z. B. Schlaufen am Gipfel
     if(routes.length) return routes;
   }
-  // Rückfall: gierig verketten (nächstes Ende zuerst, Teil wenn nötig umgedreht)
-  const rest = parts.slice(1); let line = parts[0].slice();
+  // Rückfall: gierig verketten (nächstes Ende zuerst, Teil wenn nötig umgedreht). Liegt das nächste Stück
+  // weiter als maxGap weg, beginnt eine eigene Route – nie eine gerade Linie quer durchs Gelände
+  // (z. B. vom Gipfel zurück zum Start, wenn eine GPX-Datei Aufstieg und Abfahrt als zwei Spuren hat).
+  const rest = parts.slice(1), out = []; let line = parts[0].slice();
   while(rest.length){
     const end = line[line.length - 1]; let bi = 0, rev = false, bd = Infinity;
     rest.forEach((p, i)=>{ const d1 = fsGeoDist(end[0], end[1], p[0][0], p[0][1]), d2 = fsGeoDist(end[0], end[1], p[p.length - 1][0], p[p.length - 1][1]); if(d1 < bd){ bd = d1; bi = i; rev = false; } if(d2 < bd){ bd = d2; bi = i; rev = true; } });
+    if(bd > maxGap){ out.push({coords: line}); line = rest.shift().slice(); continue; }
     const p = rest.splice(bi, 1)[0], q = rev ? p.slice().reverse() : p;
     line = bd < 25 ? join(line, q) : line.concat(q);
   }
-  return [{coords: line}];
+  out.push({coords: line});
+  return out;
+}
+// GPX: Spuren getrennt lesen (je <trkseg>, sonst je <trk>, sonst <rte>) und ohne Sprünge zu Routen verketten.
+// Liefert eine Liste von Punktlisten [{lat, lon}], die erste ist die Hauptroute.
+function parseGpxRoutes(gpxText){
+  const doc = new DOMParser().parseFromString(gpxText || '', 'text/xml');
+  const pts = (el, tag)=> Array.from(el.getElementsByTagName(tag)).map(pt=> [parseFloat(pt.getAttribute('lon')), parseFloat(pt.getAttribute('lat'))]).filter(c=> isFinite(c[0]) && isFinite(c[1]));
+  let groups = Array.from(doc.getElementsByTagName('trkseg')).map(g=> pts(g, 'trkpt'));
+  if(!groups.some(g=> g.length > 1)) groups = Array.from(doc.getElementsByTagName('trk')).map(g=> pts(g, 'trkpt'));
+  if(!groups.some(g=> g.length > 1)) groups = Array.from(doc.getElementsByTagName('rte')).map(g=> pts(g, 'rtept'));
+  groups = groups.filter(g=> g.length > 1);
+  if(!groups.length) return [];
+  const len = c=>{ let d = 0; for(let i = 1; i < c.length; i++) d += fsGeoDist(c[i - 1][0], c[i - 1][1], c[i][0], c[i][1]); return d; };
+  const routes = fsMultiLineRoutes(groups).map(r=> r.coords).filter(c=> c.length > 1);
+  // sehr kurze Reststücke (unter 100 m) nicht als eigene Route
+  const keep = routes.filter((c, i)=> i === 0 || len(c) >= 100);
+  return keep.map(c=> c.map(q=> ({lat: q[0], lon: q[1]})));
 }
 // SAC-Route: Hauptroute plus weitere (bei anderer Abfahrt als Aufstieg: zweite Route umgedreht als Abfahrt)
 function fsSacRoutes(feature, info){
@@ -11546,7 +11567,7 @@ function fsWireRoutesEditor(){
     if(!file) return;
     const reader = new FileReader();
     reader.onload = ()=>{
-      const pts = parseGpxTrackPoints(reader.result);
+      const routesAll = parseGpxRoutes(reader.result), pts = routesAll[0] || [];
       if(!pts.length){ showToast('Keine Track-Punkte in dieser Datei gefunden.', true); return; }
       const simplified = simplifyTrackForStorage(pts, 200).map(p=>[Math.round(p.lat*1e6)/1e6, Math.round(p.lon*1e6)/1e6]);
       const el = document.getElementById('route-alt-tracks');
@@ -11555,6 +11576,7 @@ function fsWireRoutesEditor(){
       // Original-GPX wird erst beim Speichern hochgeladen (_gpx wird dabei entfernt)
       alts.push({id, name: file.name.replace(/\.gpx$/i, ''), type:'variante', trackSimplified: simplified, _gpx: reader.result, _file: file.name});
       el.value = JSON.stringify(alts);
+      if(fsGpxExtraRoutesToForm(routesAll, file.name)) showToast('Die Datei hat ' + routesAll.length + ' getrennte Spuren – jede ist eine eigene Route.');
       inp.value = '';
       markModalDirty();
       fsRoutesEditorRender();
@@ -11804,7 +11826,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
             btn.style.cssText = 'text-align:left; background:var(--ice-light); border:none; border-radius:4px; padding:6px 9px; font-size:12.5px; color:var(--ink); cursor:pointer;';
             btn.textContent = '' + hit.label;
             btn.addEventListener('click', ()=>{ map.setView([hit.lat, hit.lon], 15); searchResults.innerHTML = ''; searchInput.value = ''; });
-            if(typeof mode !== 'undefined' && mode === 'line' && !usingGpxTrack){
+            if(typeof mode !== 'undefined' && mode === 'line'){
               const row = document.createElement('div'); row.className = 'fs-ed-hit';
               const to = document.createElement('button'); to.type = 'button'; to.className = 'btn secondary';
               to.textContent = manualTrack.length ? 'Hierhin zeichnen' : 'Hier starten';
@@ -11983,7 +12005,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       const n = (typeof manualTrack !== 'undefined' && manualTrack) ? manualTrack.length : 0;
       if(n < 2) drawAppend = true;
       gpsStartBtn.style.display = n ? 'none' : ''; reverseBtn.style.display = n > 1 ? '' : 'none';
-      appendBtn.style.display = n > 1 && !usingGpxTrack ? '' : 'none';
+      appendBtn.style.display = n > 1 ? '' : 'none';
       appendBtn.classList.toggle('on', !!drawAppend); appendBtn.setAttribute('aria-pressed', !!drawAppend);
       appendBtn.innerHTML = fsIconHtml('plus') + (drawAppend ? ' Weiterzeichnen: an' : ' Weiterzeichnen');
       connectRow.classList.toggle('pend', !!drawFollowPend);
@@ -12493,7 +12515,6 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
     function drawStatsUpdate(){
       if(!drawStatsEl) return;
       const c = (typeof manualTrack !== 'undefined' && manualTrack) || [];
-      if(usingGpxTrack){ drawStatsEl.innerHTML = '<span>GPX-Track: Punkte ziehen oder antippen</span>'; return; }
       if(c.length < 2){ drawStatsEl.innerHTML = '<span>' + (c.length ? 'Nächsten Punkt antippen' : 'Auf die Karte tippen: Start setzen') + '</span>'; return; }
       let d = 0; for(let i = 1; i < c.length; i++) d += fsGeoDist(c[i - 1][0], c[i - 1][1], c[i][0], c[i][1]);
       const key = c.length + '|' + c[0].join(',') + '|' + c[c.length - 1].join(',') + '|' + Math.round(d);
@@ -12813,8 +12834,8 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       gpxEditBtn.style.display = (gpxTrack && gpxTrack.length > 1 && gpxConfig) ? '' : 'none';
       gpxEditBtn.textContent = usingGpxTrack ? '✓ GPX-Track fertig bearbeitet' : 'GPX-Track bearbeiten';
       gpxSummitBtn.style.display = (usingGpxTrack && manualTrack.length > 3) ? '' : 'none';
-      undoBtn.style.display = clearLineBtn.style.display = usingGpxTrack ? 'none' : '';
-      const drawView = mode === 'line' && !usingGpxTrack && manualTrack.length > 1;
+      undoBtn.style.display = ''; clearLineBtn.style.display = usingGpxTrack ? 'none' : ''; // GPX-Track: wie eine gezeichnete Linie bearbeiten (Gelände, Rückgängig)
+      const drawView = mode === 'line' && manualTrack.length > 1;
       if(drawView){
         // Zeichnen: jeder Abschnitt einzeln, nach Art gezeichnet; antippen = nur diesen Abschnitt anders verbinden
         drawSync();
@@ -13110,7 +13131,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
           FL.DomEvent.stopPropagation(e);
           // Beim Zeichnen gilt der Tipp der eigenen Linie (Punkt setzen, einrasten), nicht dem Menü der anderen Route
           if(mode === 'pick' && edPickCtx){ fsEdSwitchRoute('alt:' + a.id); return; } // Übersicht: diese Route bearbeiten
-          if(mode === 'line' && !usingGpxTrack && (drawAppend || drawFollowPend || !manualTrack.length)){ addLineAt(e.latlng.lat, e.latlng.lng); return; }
+          if(mode === 'line' && (drawAppend || drawFollowPend || !manualTrack.length)){ addLineAt(e.latlng.lat, e.latlng.lng); return; }
           FL.popup().setLatLng(e.latlng).setContent(altRouteMenu(i, a)).openOn(map);
         });
         FL.polyline(a.trackSimplified, {color: st.color, weight:3.5, opacity:0.85, dashArray:'7,6', interactive:false}).addTo(otherRoutesLayer);
@@ -13282,7 +13303,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
     lineModeBtn.addEventListener('click', ()=> setMode('line'));
     routeModeBtn.addEventListener('click', ()=> setMode('route'));
     undoBtn.addEventListener('click', ()=>{
-      if(usingGpxTrack) return;
+      if(manualTrack.length < 2 && usingGpxTrack) return;
       pushUndo();
       drawSync();
       if(drawSegs.length){ drawSegs.pop(); manualTrack = drawSegs.length ? drawJoin(drawSegs) : manualTrack.slice(0, 1); if(manualTrackHidden) manualTrackHidden._drawSegs = drawSegs; }
@@ -13313,7 +13334,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
     });
     gpxEditBtn.addEventListener('click', ()=>{
       pushUndo();
-      if(usingGpxTrack) exitGpxEdit(); else{ enterGpxEdit(); showToast('GPX-Punkte verschieben, antippen für Schneiden, Einfügen und Löschen. Neue Linien erst nach «fertig».'); }
+      if(usingGpxTrack) exitGpxEdit(); else{ enterGpxEdit(); showToast('GPX-Track bearbeiten: Punkte ziehen, Kreis in der Mitte ziehen = diesen Teil umlenken (Gelände oder Gerade).'); }
       setLastRouteStats(null); routeStatsEl.style.display = 'none'; routeStatsEl.innerHTML = '';
       updateGpxReplaceBtn(); redrawLine(); renderRouteMeta();
     });
@@ -13455,8 +13476,6 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       showToast('Der Route ' + fsLineKm(part).toFixed(1) + ' km gefolgt – jetzt weiterzeichnen.');
     }
     function addLineAt(lat, lon){
-      // Beim Bearbeiten des GPX-Tracks nie Punkte anhängen
-      if(usingGpxTrack){ showToast('Zuerst «GPX-Track fertig bearbeitet», dann eine neue Linie zeichnen.', true); return; }
       if(drawBusy){ showToast('Einen Moment – der letzte Abschnitt wird noch gerechnet.'); return; }
       if(drawFollowPend){ drawFollowTo(lat, lon); return; }
       const snap = drawSnapFind(lat, lon);
@@ -13483,7 +13502,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
     }
     // Linie umkehren (Abschnitte samt Art bleiben)
     function drawReverse(){
-      if(usingGpxTrack || manualTrack.length < 2 || drawBusy) return;
+      if(manualTrack.length < 2 || drawBusy) return;
       pushUndo(); drawSync();
       drawSegs = drawSegs.slice().reverse().map(sg=> Object.assign({}, sg, {coords: sg.coords.slice().reverse()}));
       manualTrack = drawJoin(drawSegs);
@@ -13588,7 +13607,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       if(mode === 'pick'){ showToast('Route antippen zum Bearbeiten – gedrückt halten für Neues.'); return; }
       if(await offerLayerRoute(e)) return;
       if(mode==='line'){
-        if(!drawAppend && !drawFollowPend && !usingGpxTrack && manualTrack.length > 1){ showToast('Zum Verlängern zuerst «Weiterzeichnen» antippen.'); return; }
+        if(!drawAppend && !drawFollowPend && manualTrack.length > 1){ showToast('Zum Verlängern zuerst «Weiterzeichnen» antippen.'); return; }
         addLineAt(e.latlng.lat, e.latlng.lng);
       }else if(mode==='route'){
         pushUndo();
@@ -13743,15 +13762,22 @@ function simplifyTrackForStorage(points, targetCount){
   return simplified;
 }
 
+// Hauptroute einer GPX-Datei (weitere getrennte Spuren: parseGpxRoutes)
 function parseGpxTrackPoints(gpxText){
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(gpxText, 'text/xml');
-  const trkpts = Array.from(doc.getElementsByTagName('trkpt'));
-  if(trkpts.length){
-    return trkpts.map(pt=>({lat: parseFloat(pt.getAttribute('lat')), lon: parseFloat(pt.getAttribute('lon'))})).filter(p=>!isNaN(p.lat) && !isNaN(p.lon));
-  }
-  const rtepts = Array.from(doc.getElementsByTagName('rtept'));
-  return rtepts.map(pt=>({lat: parseFloat(pt.getAttribute('lat')), lon: parseFloat(pt.getAttribute('lon'))})).filter(p=>!isNaN(p.lat) && !isNaN(p.lon));
+  return parseGpxRoutes(gpxText)[0] || [];
+}
+// Weitere getrennte Spuren einer GPX-Datei als weitere Routen ins Tourformular (falls offen); Anzahl
+function fsGpxExtraRoutesToForm(routes, fileName){
+  const el = document.getElementById('route-alt-tracks');
+  if(!el || !routes || routes.length < 2) return 0;
+  let alts = []; try{ alts = JSON.parse(el.value || '[]'); }catch(e){}
+  const base = String(fileName || 'Route').replace(/\.gpx$/i, '');
+  routes.slice(1).forEach((pts, i)=>{
+    const id = 'alt_' + Date.now().toString(36) + i + Math.random().toString(36).slice(2,6);
+    alts.push({id, name: base + ' (' + (i + 2) + ')', type: 'variante', trackSimplified: simplifyTrackForStorage(pts, 200).map(p=>[Math.round(p.lat*1e6)/1e6, Math.round(p.lon*1e6)/1e6])});
+  });
+  el.value = JSON.stringify(alts);
+  return routes.length - 1;
 }
 
 function handleGpxFileUpload(fileInputEl, trackPathPrefix, tourIdHiddenId, simplifiedHiddenId, statusId, onSimplifiedReady){
@@ -13766,7 +13792,7 @@ function handleGpxFileUpload(fileInputEl, trackPathPrefix, tourIdHiddenId, simpl
   reader.onload = async ()=>{
     try{
       const gpxText = reader.result;
-      const points = parseGpxTrackPoints(gpxText);
+      const routes = parseGpxRoutes(gpxText), points = routes[0] || [];
       if(!points.length){
         if(statusEl) statusEl.textContent = 'Keine Track-Punkte in dieser Datei gefunden.';
         return;
@@ -13779,6 +13805,7 @@ function handleGpxFileUpload(fileInputEl, trackPathPrefix, tourIdHiddenId, simpl
         return;
       }
       if(simplifiedInput) simplifiedInput.value = JSON.stringify(simplified.map(p=>[Math.round(p.lat*1e6)/1e6, Math.round(p.lon*1e6)/1e6]));
+      const extra = simplifiedHiddenId === 'track-simplified-hidden' ? fsGpxExtraRoutesToForm(routes, file.name) : 0;
       markModalDirty();
       document.dispatchEvent(new CustomEvent('fs-track-changed'));
       if(typeof onSimplifiedReady === 'function') onSimplifiedReady();
@@ -13788,7 +13815,7 @@ function handleGpxFileUpload(fileInputEl, trackPathPrefix, tourIdHiddenId, simpl
       if(!trackId){ trackId = uid('t'); tourIdInput.value = trackId; }
 
       fsQueueFile(trackPathPrefix + '/' + trackId, { gpx: gpxText, uploadedAt: new Date().toISOString(), fileName: file.name });
-      if(statusEl) statusEl.textContent = `✓ GPX übernommen: ${points.length} Punkte, für die Karte auf ${simplified.length} vereinfacht. Das Original wird beim Speichern abgelegt.`;
+      if(statusEl) statusEl.textContent = `✓ GPX übernommen: ${points.length} Punkte, für die Karte auf ${simplified.length} vereinfacht. Das Original wird beim Speichern abgelegt.` + (extra ? ` Die Datei hat ${extra + 1} getrennte Spuren – die weiteren sind als eigene Routen dazugekommen.` : routes.length > 1 ? ` Die Datei hat ${routes.length} getrennte Spuren – übernommen ist die erste.` : '');
     }catch(err){
       if(statusEl) statusEl.textContent = 'Fehler beim Verarbeiten der GPX-Datei: ' + (err && err.message ? err.message : err);
     }
