@@ -4875,36 +4875,68 @@ document.addEventListener('click', (e)=>{
    Steile Stellen der Route (Routen-Check: Klassen 30–35°, 35–40° …) gegen die Gefahrenstufe: Richtwert Stufe 1 = 45°,
    2 = 40°, 3 = 35°, 4 = 30° (Zwischenstufen +/− je ein Drittel). In der Kernzone (Exposition und Höhe eines Problems
    im Bulletin) gilt die Stufe, ausserhalb eine Stufe tiefer. Planungshilfe, keine Beurteilung vor Ort. */
-// wide: mit der steilsten Stelle im Umkreis von 20 m statt direkt an der Spur (für «unsicher»)
-function fsGrmModel(t, bul, wide){
-  if(!t || !bul || !bul.ratings.length) return null;
+// Steile Abschnitte der Spur (zusammenhängend k ≥ 1 oder kw ≥ 1). Je Abschnitt: Punkte p und die längste zusammenhängende
+// Strecke je Klasse an der Spur (L[c-1]: k ≥ c, in m) bzw. im Umkreis von 20 m (W[c-1]: kw ≥ c).
+const FS_GRM_MINLEN = 30; // so lang muss eine Stelle über dem Richtwert zusammenhängend sein, damit sie zählt
+function fsRcRuns(pts, step){
+  const runs = []; let cur = null;
+  const run = ()=>{ cur = {p: [], L: [0, 0, 0, 0, 0], W: [0, 0, 0, 0, 0], cl: [0, 0, 0, 0, 0], cw: [0, 0, 0, 0, 0]}; runs.push(cur); };
+  pts.forEach(q=>{
+    const k = q.k || 0, kw = Math.max(k, q.kw || 0);
+    if(kw < 1){ cur = null; return; }
+    if(!cur) run();
+    cur.p.push(q);
+    for(let c = 1; c <= 5; c++){
+      cur.cl[c - 1] = k >= c ? cur.cl[c - 1] + step : 0; cur.L[c - 1] = Math.max(cur.L[c - 1], cur.cl[c - 1]);
+      cur.cw[c - 1] = kw >= c ? cur.cw[c - 1] + step : 0; cur.W[c - 1] = Math.max(cur.W[c - 1], cur.cw[c - 1]);
+    }
+  });
+  runs.forEach(r=>{ delete r.cl; delete r.cw; });
+  return runs;
+}
+// Steile Abschnitte einer Tour: aus dem Routen-Check dieser Sitzung, sonst aus der Kurzfassung auf dem Gerät; null = noch nicht gerechnet
+function fsTourRuns(t){
   const line = fsRcLine(t);
   if(!line) return null;
   const key = fsRcKey(t, line), rc = fsRcCache.get(key);
-  let pts = rc && rc.pts ? rc.pts : fsRcSumPts(key);
-  if(!pts){ if(!rc) fsRcBg(key, t); return null; }
-  if(wide) pts = pts.map(p=> Object.assign({}, p, {k: Math.max(p.k || 0, p.kw || 0)}));
+  if(rc && rc.pts) return rc._runs || (rc._runs = fsRcRuns(rc.pts, rc.step || 15));
+  const sum = fsRcSumRuns(key);
+  if(!sum && !rc) fsRcBg(key, t);
+  return sum;
+}
+// wide: mit der steilsten Stelle im Umkreis von 20 m statt direkt an der Spur (für «unsicher»)
+function fsGrmModel(t, bul, wide){
+  if(!t || !bul || !bul.ratings.length) return null;
+  const runs = fsTourRuns(t);
+  if(!runs) return null;
   const r0 = bul.ratings[0];
   const lvl = Math.min(4.33, r0.level + (r0.sub === '+' ? 1 / 3 : r0.sub === '-' ? -1 / 3 : 0));
   const probs = fsRcSlfProblems(bul);
-  const segs = []; let cur = null;
-  pts.forEach(p=>{
-    if(p.k >= 1){
-      if(!cur){ cur = {max: p, core: false}; segs.push(cur); }
-      if(p.k > cur.max.k) cur.max = p;
-      if(!probs.length || probs.some(pr=> fsRcInProblem(p, pr))){ cur.core = true; if(!cur.corePt || p.k > cur.corePt.k) cur.corePt = p; }
-    }else cur = null;
-  });
-  segs.forEach(sg=>{
-    const k = Math.min(5, sg.max.k);
-    sg.deg = 27.5 + 5 * k; sg.range = (FS_RC_CLASSES[k - 1] || {}).label || '';
+  const kOf = q=> wide ? Math.max(q.k || 0, q.kw || 0) : (q.k || 0);
+  const segs = [];
+  runs.forEach(r=>{
+    const len = wide ? r.W : r.L;
+    if(!(len[0] > 0)) return; // (ohne wide) nur daneben steil
+    const sg = {max: null, core: false, corePt: null};
+    r.p.forEach(q=>{
+      const k = kOf(q); if(k < 1) return;
+      if(!sg.max || k > kOf(sg.max)) sg.max = q;
+      if(!probs.length || probs.some(pr=> fsRcInProblem(Object.assign({}, q, {k}), pr))){ sg.core = true; if(!sg.corePt || k > kOf(sg.corePt)) sg.corePt = q; }
+    });
+    if(!sg.max) return;
     sg.x = sg.core ? lvl : Math.max(1, lvl - 1);
     sg.thr = 50 - 5 * Math.min(4, sg.x);
-    sg.over = r0.level >= 5 || sg.deg > sg.thr;
+    // steilste Klasse, die zusammenhängend mindestens FS_GRM_MINLEN lang ist; kürzere Stellen zählen nicht
+    let kq = 0; for(let c = 5; c >= 1; c--) if(len[c - 1] >= FS_GRM_MINLEN){ kq = c; break; }
+    const kmax = Math.min(5, kOf(sg.max)), k = kq || kmax;
+    sg.short = !kq || kq < kmax; sg.len = Math.round(len[kmax - 1] || 0);
+    sg.deg = 27.5 + 5 * k; sg.range = (FS_RC_CLASSES[kmax - 1] || {}).label || '';
+    sg.over = (r0.level >= 5 && !!kq) || (!!kq && sg.deg > sg.thr);
+    segs.push(sg);
   });
   segs.sort((a, b)=> (b.over - a.over) || (b.deg - a.deg));
   segs.forEach((sg, i)=> sg.lab = String.fromCharCode(65 + Math.min(i, 25)));
-  return {lvl, level: r0.level, label: r0.label, segs};
+  return {lvl, level: r0.level, label: r0.label, segs, probs: probs.length};
 }
 /* ===== Lawinenrisiko einer Tour (Karte, Liste, Tour) =====
    Aus der Grafischen Reduktionsmethode: erhöht = steile Stelle über dem Richtwert in der Kernzone des Bulletins;
@@ -4944,8 +4976,9 @@ function fsRiskInfo(){
 }
 function fsGrmRiskLevel(m, probs){
   if(!m) return null;
-  if(m.level >= 5 && m.segs.length) return 'hi';
-  if(m.segs.some(sg=> sg.over && sg.core)) return 'hi';
+  if(m.level >= 5 && m.segs.some(sg=> sg.over)) return 'hi';
+  // Nennt das Bulletin keine Lawinenprobleme, gibt es keine Kernzone im eigentlichen Sinn: höchstens «mittel»
+  if(probs && m.segs.some(sg=> sg.over && sg.core)) return 'hi';
   if(m.segs.some(sg=> sg.over || (sg.core && probs))) return 'mid';
   return 'lo';
 }
@@ -4958,7 +4991,7 @@ function fsTourRisk(t, bul){
   const over = m.segs.filter(sg=> sg.over), core = m.segs.filter(sg=> sg.core);
   // im Problembereich: die steilste Stelle dort nennen (nicht die steilste des ganzen Abschnitts)
   const fmtSg = sg=>{ const p = (sg.core && sg.corePt) || sg.max; return ((FS_RC_CLASSES[Math.min(5, p.k) - 1] || {}).label || sg.range) + (p.ai != null ? ' ' + FS_RC_ASP[p.ai] : '') + (p.ele != null ? ', ' + fsRcFmtE(p.ele) + ' m' : ''); };
-  if(over.some(sg=> sg.core)) why.push(over.filter(sg=> sg.core).length + ' steile ' + (over.filter(sg=> sg.core).length === 1 ? 'Stelle' : 'Stellen') + ' über dem Richtwert im Problembereich (' + fmtSg(over.find(sg=> sg.core)) + ')');
+  if(over.some(sg=> sg.core)) why.push(over.filter(sg=> sg.core).length + ' steile ' + (over.filter(sg=> sg.core).length === 1 ? 'Stelle' : 'Stellen') + ' über dem Richtwert ' + (hasP ? 'im Problembereich' : '– Bulletin nennt keine Lawinenprobleme') + ' (' + fmtSg(over.find(sg=> sg.core)) + ')');
   else if(over.length) why.push(over.length + ' steile ' + (over.length === 1 ? 'Stelle' : 'Stellen') + ' über dem Richtwert, ausserhalb des Problembereichs (' + fmtSg(over[0]) + ')');
   else if(core.length && hasP) why.push('steile Stellen im Problembereich, unter dem Richtwert (' + fmtSg(core[0]) + ')');
   // Hänge über der Spur (nur wenn in der Tour gerechnet)
@@ -5003,7 +5036,7 @@ function fsGrmHtml(t, bul){
     const p = sg.max, loc = p.lat != null ? ` data-grm-lat="${p.lat}" data-grm-lon="${p.lon}"` : '';
     return `<button type="button" class="fs-grm-row"${loc}><i class="${sg.over ? 'over' : 'ok'}${sg.core ? ' core' : ''}">${sg.lab}</i>
       <span>${esc(sg.range)}${p.ai != null ? ' · ' + esc(FS_RC_ASP_LONG[FS_RC_ASP[p.ai]] || '') : ''}${p.ele != null ? ' · ' + fsRcFmtE(p.ele) + ' m' : ''}
-      <small>${sg.core ? 'Kernzone' : 'ausserhalb der Kernzone → eine Stufe tiefer'} · Richtwert ${Math.round(sg.thr)}°</small></span>
+      <small>${sg.core ? 'Kernzone' : 'ausserhalb der Kernzone → eine Stufe tiefer'} · Richtwert ${Math.round(sg.thr)}°${sg.short ? ' · steilste Stelle nur kurz (unter ' + FS_GRM_MINLEN + ' m)' : ''}</small></span>
       <em class="${sg.over ? 'over' : 'ok'}">${sg.over ? 'zu steil' : 'im Rahmen'}</em></button>`;
   }).join('');
   return `<div class="fs-grm">${head}
@@ -23578,23 +23611,28 @@ async function fsRcRun(key, t){
   }
   fsRcRunning.delete(key);
   fsRcCache.set(key, res);
-  if(!res.error && res.pts) fsRcSumSave(key, res.pts);
+  if(!res.error && res.pts) fsRcSumSave(key, res.pts, res.step);
   fsRcPaint(key);
 }
 /* Kurzfassung des Routen-Checks auf dem Gerät (localStorage «fs-rc-sum», höchstens 300 Linien): nur die steilen
    Stellen (ab 30°) mit Exposition und Höhe – reicht für den Bulletin-Abgleich in der Liste, ohne neu zu rechnen. */
-// «fs-rc-sum2»: Steilheit an der Spur (k) und im Umkreis von 20 m (kw); die alte Fassung «fs-rc-sum» zählte den Umkreis
-function fsRcSumAll(){ try{ return fsRcSumAll._c || (fsRcSumAll._c = JSON.parse(localStorage.getItem('fs-rc-sum2') || '{}') || {}); }catch(e){ return (fsRcSumAll._c = {}); } }
-function fsRcSumSave(key, pts){
-  const seen = new Set(), p = [];
-  pts.forEach(q=>{ if((q.k >= 1 || q.kw >= 1) && q.ai != null){ const e = q.ele != null ? Math.round(q.ele / 10) * 10 : null, id = q.ai + ':' + e + ':' + q.k + ':' + (q.kw || 0); if(!seen.has(id)){ seen.add(id); p.push([q.ai, e, q.k, q.kw || q.k]); } } });
+// «fs-rc-sum3»: steile Abschnitte der Spur (fsRcRuns) mit Exposition/Höhe/Klasse an der Spur (k) und im Umkreis von 20 m (kw)
+// und der längsten zusammenhängenden Strecke je Klasse; ältere Fassungen («fs-rc-sum», «fs-rc-sum2») hatten keine Längen
+function fsRcSumAll(){ try{ return fsRcSumAll._c || (fsRcSumAll._c = JSON.parse(localStorage.getItem('fs-rc-sum3') || '{}') || {}); }catch(e){ return (fsRcSumAll._c = {}); } }
+function fsRcSumSave(key, pts, step){
+  const runs = fsRcRuns(pts, step || 15).map(r=>{
+    const seen = new Set(), p = [];
+    r.p.forEach(q=>{ if(q.ai == null) return; const e = q.ele != null ? Math.round(q.ele / 10) * 10 : null, id = q.ai + ':' + e + ':' + (q.k || 0) + ':' + (q.kw || 0); if(!seen.has(id)){ seen.add(id); p.push([q.ai, e, q.k || 0, Math.max(q.k || 0, q.kw || 0)]); } });
+    return {p, L: r.L.map(Math.round), W: r.W.map(Math.round)};
+  });
   const all = fsRcSumAll();
-  all[key] = {p, at: Date.now()};
+  all[key] = {r: runs, at: Date.now()};
   const keys = Object.keys(all);
   if(keys.length > 300) keys.sort((a, b)=> (all[a].at || 0) - (all[b].at || 0)).slice(0, keys.length - 300).forEach(k=> delete all[k]);
-  try{ localStorage.setItem('fs-rc-sum2', JSON.stringify(all)); localStorage.removeItem('fs-rc-sum'); }catch(e){}
+  try{ localStorage.setItem('fs-rc-sum3', JSON.stringify(all)); localStorage.removeItem('fs-rc-sum2'); localStorage.removeItem('fs-rc-sum'); }catch(e){}
 }
-function fsRcSumPts(key){ const e = fsRcSumAll()[key]; return e ? e.p.map(a=> ({ai: a[0], ele: a[1], k: a[2], kw: a[3] != null ? a[3] : a[2]})) : null; }
+function fsRcSumRuns(key){ const e = fsRcSumAll()[key]; return e && Array.isArray(e.r) ? e.r.map(r=> ({p: r.p.map(a=> ({ai: a[0], ele: a[1], k: a[2], kw: a[3]})), L: r.L, W: r.W})) : null; }
+function fsRcSumPts(key){ const r = fsRcSumRuns(key); return r ? [].concat(...r.map(x=> x.p)) : null; }
 // Routen-Check im Hintergrund für Touren der Liste (eine nach der anderen, nur online)
 const fsRcBgQueue = [];
 let fsRcBgBusy = false;
