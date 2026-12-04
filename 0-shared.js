@@ -11470,6 +11470,7 @@ function fsRoutesEditorHtml(t){
     </div>
     <input type="file" id="alt-gpx-input" accept=".gpx,application/gpx+xml" hidden/>
     <div id="fs-routes-edit"></div>
+    <div id="fs-routes-stats" hidden></div>
     <div class="hint">Jede Route kommt dazu, nichts wird überschrieben. Beim Zeichnen zuerst die Art wählen.</div>
     <input type="hidden" name="trackName" id="route-track-name" value="${esc(t.trackName||'')}"/>
     <input type="hidden" name="trackType" id="route-track-type" value="${esc(t.trackType||'')}"/>
@@ -11526,6 +11527,60 @@ async function fsRoutesDirCheck(){
     }
   }
 }
+/* ===== Hm und Zeit aus der geänderten Route =====
+   Tourformular: wird die Aufstiegsroute geändert (neu gezeichnet, verlängert), rechnet die App Hm (swisstopo-Höhenprofil, `fsrElevation`)
+   und Zeit (SAC-Formel; Skitour nur Aufstieg bis zum höchsten Punkt, wie im Führer) und bietet sie unter der Routenliste an
+   (`#fs-routes-stats`). Nie automatisch überschrieben; beim Öffnen des Formulars nichts. */
+let fsRouteStatsTimer = 0;
+function fsRouteStatsCheckSoon(){ clearTimeout(fsRouteStatsTimer); fsRouteStatsTimer = setTimeout(fsRouteStatsCheck, 700); }
+function fsRouteStatsMain(){
+  const rs = fsEdFormRoutes().filter(r=> r.coords && r.coords.length > 1);
+  return rs.find(r=> r.type === 'aufstieg') || rs.find(r=> r.type === 'aufab') || rs.find(r=> r.type !== 'abfahrt' && r.type !== 'abstieg') || null;
+}
+async function fsRouteStatsCheck(){
+  const el = document.getElementById('fs-routes-stats'), form = el && el.closest('form');
+  const fUp = form && form.querySelector('[name="elevationGain"]'), fDur = form && form.querySelector('[name="duration"]');
+  if(!el || !fUp || !fDur) return;
+  const r = fsRouteStatsMain();
+  const c = r ? r.coords.map(p=> Array.isArray(p) ? [+p[0], +p[1]] : [+p.lat, +(p.lon != null ? p.lon : p.lng)]) : [];
+  const sig = c.length > 1 ? c.length + '|' + c[0].join(',') + '|' + c[c.length - 1].join(',') + '|' + Math.round(fsLineKm(c) * 1000) : '';
+  if(el._sig0 === undefined){ el._sig0 = sig; return; } // Stand beim Öffnen
+  if(!sig || sig === el._sig0 || sig === el._sigDone){ if(sig !== el._sigShown){ el.hidden = true; el.innerHTML = ''; } return; }
+  if(navigator.onLine === false) return;
+  let e; try{ e = await fsrElevation(c); }catch(err){ return; }
+  if(!el.isConnected) return;
+  const P = e.profile || [];
+  if(P.length < 2) return;
+  const ski = fsAppKey() === 'firnspur';
+  let top = 0; P.forEach((p, i)=>{ if(p.eleM > P[top].eleM) top = i; });
+  const P2 = ski ? P.slice(0, top + 1) : P;
+  let up = 0, down = 0, ref = P2[0].eleM;
+  P2.forEach(p=>{ const d = p.eleM - ref; if(d >= 2){ up += d; ref = p.eleM; } else if(d <= -2){ down -= d; ref = p.eleM; } });
+  const distM = P2[P2.length - 1].distM - P2[0].distM;
+  const h = ski ? (distM / 1000 + up / 100) / 4 : fsrHikeSeconds(distM, up, down) / 3600;
+  const mm = Math.max(15, Math.round(h * 4) * 15), dur = Math.floor(mm / 60) + (mm % 60 ? ':' + String(mm % 60).padStart(2, '0') : '');
+  const hm = String(Math.round(up / 10) * 10);
+  const num = v=>{ const n = parseFloat(String(v || '').replace(/['’\s]/g, '').replace(',', '.')); return isFinite(n) ? n : null; };
+  const durH = v=>{ const m = String(v || '').match(/(\d+)(?:[:.,](\d+))?/); if(!m) return null; return /:/.test(v) ? +m[1] + (+m[2] || 0) / 60 : parseFloat(m[0].replace(',', '.')); };
+  const curUp = num(fUp.value), curH = durH(fDur.value);
+  const diffUp = curUp == null || Math.abs(curUp - +hm) >= Math.max(50, curUp * 0.1);
+  const diffH = curH == null || Math.abs(curH - mm / 60) >= 0.5;
+  if(!diffUp && !diffH){ el.hidden = true; el.innerHTML = ''; return; }
+  el._sigShown = sig;
+  el.hidden = false;
+  el.innerHTML = `<div class="fs-rstats"><div class="fs-rstats-t"><b>Route geändert:</b> ${esc(fsRcFmtE(+hm))} Hm · ${esc(dur)} h<small>${r.name ? esc(r.name) + ' · ' : ''}${ski ? 'nur Aufstieg · ' : ''}SAC-Formel, ohne Pausen</small></div>
+    <div class="fs-rstats-b"><button type="button" class="btn secondary" data-a="skip">Behalten</button><button type="button" class="btn primary" data-a="ok">Übernehmen</button></div></div>`;
+  el.querySelector('[data-a="skip"]').onclick = ()=>{ el._sigDone = sig; el.hidden = true; el.innerHTML = ''; };
+  el.querySelector('[data-a="ok"]').onclick = ()=>{
+    const done = [];
+    if(diffUp){ fUp.value = hm; done.push('Aufstieg'); }
+    if(diffH){ fDur.value = dur; done.push('Zeitbedarf'); }
+    [fUp, fDur].forEach(f=>{ f.classList.add('fs-filled'); setTimeout(()=> f.classList.remove('fs-filled'), 1600); });
+    if(typeof markModalDirty === 'function') markModalDirty();
+    el._sigDone = sig; el.hidden = true; el.innerHTML = '';
+    showToast('Übernommen: ' + done.join(', ') + '.');
+  };
+}
 // Linie samt Abschnitten (plan) einer Route im Formular umdrehen
 function fsRouteReverseInForm(key){
   const rev = (id)=>{ const el = document.getElementById(id); if(!el) return false; try{ const v = JSON.parse(el.value || 'null'); if(!Array.isArray(v) || v.length < 2) return false; el.value = JSON.stringify(v.slice().reverse()); el._drawSegs = null; return true; }catch(e){ return false; } };
@@ -11544,7 +11599,7 @@ function fsRouteReverseInForm(key){
 function fsRoutesEditorRender(){
   const box = document.getElementById('fs-routes-edit');
   if(!box) return;
-  fsRoutesDirCheckSoon();
+  fsRoutesDirCheckSoon(); fsRouteStatsCheckSoon();
   const val = (id)=>{ const el = document.getElementById(id); return el ? el.value : ''; };
   const parse = (id, d)=>{ try{ return JSON.parse(val(id) || 'null') || d; }catch(e){ return d; } };
   const t = {

@@ -3783,3 +3783,9 @@ html.fs-mapmode .fs-tb-res:not([hidden]){ max-height:60vh; }
 .fs-risk-list .fs-risk-sw{ margin-top:9px; }
 .fs-risk-pleg{ display:flex; flex-wrap:wrap; gap:6px 14px; font-size:13px; margin:4px 0; }
 .fs-risk-pleg span{ display:inline-flex; align-items:center; gap:6px; }
+
+/* Hm und Zeit aus der geänderten Route (Tourformular) */
+.fs-rstats{margin:8px 0 10px;padding:12px 14px;border-radius:14px;background:var(--cream);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.fs-rstats-t small{display:block;color:var(--ink-soft);font-size:.85em;margin-top:2px}
+.fs-rstats-b{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fs-filled{outline:2px solid var(--accent-ink);outline-offset:1px;transition:outline-color .6s}
