@@ -97,7 +97,7 @@ aus anderen Apps übernehmen.
 - Lawinenrisiko der Route (`fsTourRisk`, aus `fsGrmModel`): erhöht = steile Stelle über dem Richtwert in der Kernzone, mittel = über dem Richtwert
   ausserhalb oder in der Kernzone darunter (nur wenn das Bulletin Probleme nennt), tief = sonst; «Hänge über der Spur» (falls gerechnet) im Problembereich
   = erhöht; «unsicher», wenn es mit der steilsten Stelle bis 20 m neben der Linie (`p.kw`) schlechter wäre. Steilheit an der Spur selbst (`p.k`, Median 3×3 Pixel),
-  Kurzfassung `fs-rc-sum2`. Startkarte: Tour-Routen in der Farbe (`--risk-*`, erhöht breiter, mittel/unsicher gestrichelt `fs-home-routes-dash`),
+  Kurzfassung `fs-rc-sum2`. Startkarte: Tour-Routen in der Farbe (`--risk-*`, erhöht breiter, mittel/unsicher gestrichelt `fs-home-routes-dash`; Ebene «Lawinenrisiko der Routen» `tourrisiko`, je Disziplin einmalig an `rkDefault`),
   Legende in der Ebenen-Leiste (`fsRiskLegendHtml`, antippen = `fsRiskInfo`); Liste: Schild `fs-card-risk`; Tour: Zeile über der Reduktionsmethode.
 - In der Tour zusätzlich: Faustregel nach Munter im Bulletin (`fsReductionHtml`), Grafische Reduktionsmethode SLF/SAC (`fsGrmHtml`/`fsGrmModel`:
   steile Abschnitte aus dem Routen-Check in 5°-Klassen, Richtwert 45/40/35/30° je Stufe, Zwischenstufen ±⅓, ausserhalb der Kernzone eine Stufe tiefer;
