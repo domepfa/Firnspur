@@ -92,8 +92,13 @@ aus anderen Apps übernehmen.
   (beim SLF im Feld `tendency`, `fsSlfDescrHtml`, aufklappbar), Entwicklung der Gefahr inkl. Ausblick (`customData.CH.dangerRatingEvolution`,
   `fsSlfEvoHtml`) und Wetter laut Bulletin je 24 h (`customData.CH.weather`: Wind, Neuschnee, Temperatur 2000 m; `fsSlfWeatherHtml`).
 - Lawinen in der Liste (`fsCardSlfHtml`, `fsTourSlfHit`): Stufe der Region und «Problem», wenn steile Stellen der Route (Routen-Check,
-  im Hintergrund gerechnet, Kurzfassung auf dem Gerät `fs-rc-sum`) in Exposition und Höhe eines Lawinenproblems liegen; sonst nach
+  im Hintergrund gerechnet, Kurzfassung auf dem Gerät `fs-rc-sum2`) in Exposition und Höhe eines Lawinenproblems liegen; sonst nach
   Exposition/Gipfelhöhe; Kurzkalender gestern · heute → Ausblick aus `bul.evo`. Zusatzfilter «Am Tag X» (`fsExtraFilterHtml`): Problembereich ausblenden, passt zur Jahreszeit.
+- Lawinenrisiko der Route (`fsTourRisk`, aus `fsGrmModel`): erhöht = steile Stelle über dem Richtwert in der Kernzone, mittel = über dem Richtwert
+  ausserhalb oder in der Kernzone darunter (nur wenn das Bulletin Probleme nennt), tief = sonst; «Hänge über der Spur» (falls gerechnet) im Problembereich
+  = erhöht; «unsicher», wenn es mit der steilsten Stelle bis 20 m neben der Linie (`p.kw`) schlechter wäre. Steilheit an der Spur selbst (`p.k`, Median 3×3 Pixel),
+  Kurzfassung `fs-rc-sum2`. Startkarte: Tour-Routen in der Farbe (`--risk-*`, erhöht breiter, mittel/unsicher gestrichelt `fs-home-routes-dash`),
+  Legende in der Ebenen-Leiste (`fsRiskLegendHtml`, antippen = `fsRiskInfo`); Liste: Schild `fs-card-risk`; Tour: Zeile über der Reduktionsmethode.
 - In der Tour zusätzlich: Faustregel nach Munter im Bulletin (`fsReductionHtml`), Grafische Reduktionsmethode SLF/SAC (`fsGrmHtml`/`fsGrmModel`:
   steile Abschnitte aus dem Routen-Check in 5°-Klassen, Richtwert 45/40/35/30° je Stufe, Zwischenstufen ±⅓, ausserhalb der Kernzone eine Stufe tiefer;
   Diagramm, Liste antippen = Stelle auf der Karte),
