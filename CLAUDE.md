@@ -146,6 +146,9 @@ aus anderen Apps übernehmen.
   «Skispur neu rechnen» (`drawAreasRecalc`). Ziehen von Kartenpunkten mit eigener Zeigerverfolgung (FL-Marker, Pointer Capture).
   Tour-Routen auf der Startkarte kräftig mit weissem Rand (`fs-home-routes-case`); Ebene an = in jeder Ansicht sichtbar (Touren: die der Liste, sonst alle;
   Linie antippen öffnet dort die Tour).
+- Hm und Zeit aus der geänderten Route (`fsRouteStatsCheck`, nach jedem Neuzeichnen der Routenliste): wird die Aufstiegsroute im Tourformular
+  geändert, Hinweis unter der Routenliste (`#fs-routes-stats`) mit Hm (swisstopo-Profil) und Zeit (SAC-Formel, Skitour nur bis zum höchsten Punkt),
+  «Übernehmen» füllt `elevationGain`/`duration`; nur bei deutlichem Unterschied, nie automatisch, beim Öffnen nichts.
 - Richtung der Routen im Tourformular (`fsRoutesDirCheck`, nach jedem Neuzeichnen der Routenliste): Aufstieg/Zustieg bergauf, Abfahrt/Abstieg bergab
   (Höhe Anfang/Ende `fsPointHeight`, gemerkt `fs-hpt`, mehr als 30 m falsch); verkehrt gezeichnete Route wird samt Abschnitten umgedreht (`fsRouteReverseInForm`)
   mit Hinweis; selbst wieder umgekehrt bleibt sie so (gleiche Linie wird nicht nochmals geprüft).
