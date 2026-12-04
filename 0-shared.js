@@ -2164,6 +2164,15 @@ let fsHomeSel = null, fsHomeSelMarkers = [], fsHomeRoutesKey = '';
 function fsHomeAccent(){
   try{ return getComputedStyle(document.documentElement).getPropertyValue('--ice-deep').trim() || '#1F5F8B'; }catch(e){ return '#1F5F8B'; }
 }
+function fsRiskColor(k){
+  const fb = {hi: '#C8102E', mid: '#D97706', lo: '#2F8A4E', unsure: '#7A8A94'}[k];
+  try{ return getComputedStyle(document.documentElement).getPropertyValue('--risk-' + (k === 'unsure' ? 'na' : k)).trim() || fb; }catch(e){ return fb; }
+}
+// Linienfarbe je Lawinenrisiko der Tour (sonst Akzentfarbe); mittel und unsicher zusätzlich gestrichelt (eigene Ebene)
+function fsHomeRiskColorExpr(){
+  return ['match', ['get', 'risk'], 'hi', fsRiskColor('hi'), 'mid', fsRiskColor('mid'), 'lo', fsRiskColor('lo'), 'unsure', fsRiskColor('unsure'), fsHomeAccent()];
+}
+const FS_HOME_DASHED = ['in', ['get', 'risk'], ['literal', ['mid', 'unsure']]];
 function fsHomeTourLines(t){
   const toLL = q=> Array.isArray(q) ? [+q[1], +q[0]] : [+(q.lon != null ? q.lon : q.lng), +q.lat];
   return fsTourRoutes(t).map(r=> (r.coords || []).map(toLL).filter(c=> isFinite(c[0]) && isFinite(c[1]))).filter(c=> c.length > 1);
@@ -2177,18 +2186,25 @@ function fsHomeRoutesSync(){
   const ids = !on ? [] : isTours ? fsHomePts.points.map(p=> p.id) : (state.tours || []).map(t=> t.id);
   const tById = new Map((state.tours || []).map(t=> [t.id, t]));
   // Schlüssel: welche Touren + Stand ihrer Linien (neu zeichnen nur bei Änderungen)
-  const key = ids.map(id=>{ const t = tById.get(id); return id + ':' + (t ? (t.updatedAt || '') + ':' + fsTourRoutes(t).map(r=> (r.coords || []).length).join('.') : ''); }).join(',');
+  // Lawinenrisiko je Tour (nur mit Bulletin, sonst leer)
+  const risk = new Map();
+  if(on && typeof fsTourRisk === 'function') ids.forEach(id=>{ const t = tById.get(id); if(!t) return; try{ const b = fsTourBulNow(t), r = b && fsTourRisk(t, b); if(r) risk.set(id, r.lvl); }catch(e){} });
+  const key = ids.map(id=>{ const t = tById.get(id); return id + ':' + (t ? (t.updatedAt || '') + ':' + fsTourRoutes(t).map(r=> (r.coords || []).length).join('.') : '') + ':' + (risk.get(id) || ''); }).join(',');
   if(!map.getSource('fs-home-routes')){
     map.addSource('fs-home-routes', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
     map._fsHomeSelKey = null; // neue Ebenen: Auswahl wieder setzen
     const color = fsHomeAccent();
     // Kräftig mit weissem Rand: auf Luftbild und Schnee gut sichtbar
     map.addLayer({id:'fs-home-routes-case', type:'line', source:'fs-home-routes', minzoom: FS_HOME_ROUTE_MINZOOM,
-      layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 15, 8], 'line-opacity': 0.85}});
-    map.addLayer({id:'fs-home-routes', type:'line', source:'fs-home-routes', minzoom: FS_HOME_ROUTE_MINZOOM,
-      layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color': color, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 5], 'line-opacity': 0.95}});
+      layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, ['case', ['==', ['get', 'risk'], 'hi'], 8, 5], 15, ['case', ['==', ['get', 'risk'], 'hi'], 12, 8]], 'line-opacity': 0.85}});
+    // «erhöht» zusätzlich breiter (Farbe nie einziges Merkmal; mittel/unsicher sind gestrichelt)
+    const hiW = (n, w)=> ['case', ['==', ['get', 'risk'], 'hi'], w, n];
+    map.addLayer({id:'fs-home-routes', type:'line', source:'fs-home-routes', minzoom: FS_HOME_ROUTE_MINZOOM, filter: ['!', FS_HOME_DASHED],
+      layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color': fsHomeRiskColorExpr(), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, hiW(3, 5), 15, hiW(5, 8)], 'line-opacity': 0.95}});
+    map.addLayer({id:'fs-home-routes-dash', type:'line', source:'fs-home-routes', minzoom: FS_HOME_ROUTE_MINZOOM, filter: FS_HOME_DASHED,
+      layout:{'line-cap':'butt', 'line-join':'round'}, paint:{'line-color': fsHomeRiskColorExpr(), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 5], 'line-opacity': 0.95, 'line-dasharray': [2.2, 1.3]}});
     map.addLayer({id:'fs-home-route-sel', type:'line', source:'fs-home-routes', filter:['==', ['get', 'id'], ''],
-      layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color': color, 'line-width': 5, 'line-opacity': 1}});
+      layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color': fsHomeRiskColorExpr(), 'line-width': 5, 'line-opacity': 1}});
   }
   // Linie antippen (auch knapp daneben, 14 px): Kurzinfo der Tour wie beim Antippen ihres Punkts.
   // «preclick» kommt vor dem Klick, der die Kurzinfo sonst schliesst; bei Fingertipps kommt auf der Startkarte
@@ -2202,7 +2218,7 @@ function fsHomeRoutesSync(){
       const tg = e.originalEvent && e.originalEvent.target;
       if(tg && tg.closest && tg.closest('.fs-home-pin, .fs-home-tpt, .fs-home-clu')) return;
       const r = 14, box = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
-      const hits = map.queryRenderedFeatures(box, {layers: ['fs-home-route-sel', 'fs-home-routes']});
+      const hits = map.queryRenderedFeatures(box, {layers: ['fs-home-route-sel', 'fs-home-routes', 'fs-home-routes-dash'].filter(l=> map.getLayer(l))});
       const id = hits.length && hits[0].properties && hits[0].properties.id;
       if(!id) return;
       const pt = fsHomePts && fsHomePts.points.find(q=> q.id === id);
@@ -2216,8 +2232,10 @@ function fsHomeRoutesSync(){
   if(key !== fsHomeRoutesKey){
     fsHomeRoutesKey = key;
     const features = [];
-    ids.forEach(id=>{ const t = tById.get(id); if(t) fsHomeTourLines(t).forEach(c=> features.push({type:'Feature', properties:{id}, geometry:{type:'LineString', coordinates:c}})); });
+    ids.forEach(id=>{ const t = tById.get(id); if(t) fsHomeTourLines(t).forEach(c=> features.push({type:'Feature', properties:{id, risk: risk.get(id) || ''}, geometry:{type:'LineString', coordinates:c}})); });
     map.getSource('fs-home-routes').setData({type:'FeatureCollection', features});
+    const any = risk.size > 0;
+    if(!!map._fsRiskAny !== any){ map._fsRiskAny = any; try{ fsHomeChipsSync(map); }catch(e){} }
   }
   const sel = on && isTours ? (fsHomeSel || '') : '';
   const t = sel ? (state.tours || []).find(x=> x.id === sel) : null;
@@ -2227,6 +2245,7 @@ function fsHomeRoutesSync(){
   map._fsHomeSelKey = selKey;
   map.setFilter('fs-home-route-sel', ['==', ['get', 'id'], sel]);
   map.setPaintProperty('fs-home-routes', 'line-opacity', sel ? 0.45 : 0.95);
+  if(map.getLayer('fs-home-routes-dash')) map.setPaintProperty('fs-home-routes-dash', 'line-opacity', sel ? 0.45 : 0.95);
   if(map.getLayer('fs-home-routes-case')) map.setPaintProperty('fs-home-routes-case', 'line-opacity', sel ? 0.4 : 0.85);
   // Punkte nur der gewählten Tour
   fsHomeSelMarkers.forEach(m=> m.remove()); fsHomeSelMarkers = [];
@@ -4856,12 +4875,15 @@ document.addEventListener('click', (e)=>{
    Steile Stellen der Route (Routen-Check: Klassen 30–35°, 35–40° …) gegen die Gefahrenstufe: Richtwert Stufe 1 = 45°,
    2 = 40°, 3 = 35°, 4 = 30° (Zwischenstufen +/− je ein Drittel). In der Kernzone (Exposition und Höhe eines Problems
    im Bulletin) gilt die Stufe, ausserhalb eine Stufe tiefer. Planungshilfe, keine Beurteilung vor Ort. */
-function fsGrmModel(t, bul){
+// wide: mit der steilsten Stelle im Umkreis von 20 m statt direkt an der Spur (für «unsicher»)
+function fsGrmModel(t, bul, wide){
   if(!t || !bul || !bul.ratings.length) return null;
   const line = fsRcLine(t);
   if(!line) return null;
-  const key = fsRcKey(t, line), rc = fsRcCache.get(key), pts = rc && rc.pts ? rc.pts : fsRcSumPts(key);
+  const key = fsRcKey(t, line), rc = fsRcCache.get(key);
+  let pts = rc && rc.pts ? rc.pts : fsRcSumPts(key);
   if(!pts){ if(!rc) fsRcBg(key, t); return null; }
+  if(wide) pts = pts.map(p=> Object.assign({}, p, {k: Math.max(p.k || 0, p.kw || 0)}));
   const r0 = bul.ratings[0];
   const lvl = Math.min(4.33, r0.level + (r0.sub === '+' ? 1 / 3 : r0.sub === '-' ? -1 / 3 : 0));
   const probs = fsRcSlfProblems(bul);
@@ -4870,7 +4892,7 @@ function fsGrmModel(t, bul){
     if(p.k >= 1){
       if(!cur){ cur = {max: p, core: false}; segs.push(cur); }
       if(p.k > cur.max.k) cur.max = p;
-      if(!probs.length || probs.some(pr=> fsRcInProblem(p, pr))) cur.core = true;
+      if(!probs.length || probs.some(pr=> fsRcInProblem(p, pr))){ cur.core = true; if(!cur.corePt || p.k > cur.corePt.k) cur.corePt = p; }
     }else cur = null;
   });
   segs.forEach(sg=>{
@@ -4883,6 +4905,74 @@ function fsGrmModel(t, bul){
   segs.sort((a, b)=> (b.over - a.over) || (b.deg - a.deg));
   segs.forEach((sg, i)=> sg.lab = String.fromCharCode(65 + Math.min(i, 25)));
   return {lvl, level: r0.level, label: r0.label, segs};
+}
+/* ===== Lawinenrisiko einer Tour (Karte, Liste, Tour) =====
+   Aus der Grafischen Reduktionsmethode: erhöht = steile Stelle über dem Richtwert in der Kernzone des Bulletins;
+   mittel = über dem Richtwert ausserhalb der Kernzone oder in der Kernzone unter dem Richtwert; tief = sonst.
+   Steilheit direkt an der Spur; steile Hänge daneben zählen nur, wenn sie über der Spur liegen und zu ihr hin
+   abfallen («Hänge über der Spur», falls gerechnet). Wäre die Bewertung mit der steilsten Stelle im Umkreis von
+   20 m schlechter (ungenaue Linie), heisst es «unsicher» statt «tief». Eine Einschätzung, keine Lawinenbeurteilung. */
+const FS_RISK = {
+  hi: {label: 'erhöht', css: 'var(--risk-hi)'}, mid: {label: 'mittel', css: 'var(--risk-mid)'},
+  lo: {label: 'tief', css: 'var(--risk-lo)'}, unsure: {label: 'unsicher', css: 'var(--risk-na)'}
+};
+// probs: das Bulletin nennt Lawinenprobleme (sonst gilt alles als Kernzone; «in der Kernzone unter dem Richtwert» zählt dann nicht)
+// Legende auf der Startkarte (in der Ebenen-Leiste) und Erklärung beim Antippen
+function fsRiskLegendHtml(){
+  const sw = k=> `<i class="fs-risk-sw is-${k}"></i>`;
+  return `<button type="button" class="fs-ov-chip fs-risk-leg" data-risk-leg aria-label="Legende Lawinenrisiko der Routen – Erklärung">${fsIconHtml('alert')}<span>Risiko</span>${sw('lo')}<span>tief</span>${sw('mid')}<span>mittel</span>${sw('hi')}<span>erhöht</span></button>`;
+}
+function fsRiskInfo(){
+  const box = document.createElement('div'); box.className = 'fs-rescue';
+  box.innerHTML = `<div class="fs-rescue-card"><h3>${fsIconHtml('alert')} Lawinenrisiko der Routen</h3>
+    <p>Die Farbe der Touren auf der Karte folgt der Grafischen Reduktionsmethode (SLF/SAC) mit dem heutigen Bulletin:</p>
+    <ul class="fs-risk-list">
+      <li><i class="fs-risk-sw is-hi"></i><span><b>erhöht</b> – steile Stelle der Spur über dem Richtwert, im Problembereich (Exposition und Höhe laut Bulletin), oder ein steiler Hang über der Spur im Problembereich</span></li>
+      <li><i class="fs-risk-sw is-mid"></i><span><b>mittel</b> (gestrichelt) – über dem Richtwert ausserhalb des Problembereichs, oder im Problembereich unter dem Richtwert</span></li>
+      <li><i class="fs-risk-sw is-lo"></i><span><b>tief</b> – keine Stelle steiler als der Richtwert, nichts im Problembereich</span></li>
+      <li><i class="fs-risk-sw is-unsure"></i><span><b>unsicher</b> (gestrichelt) – direkt an der Linie flach, bis 20 m daneben steil: die genaue Spur entscheidet</span></li>
+    </ul>
+    <p>Gezählt wird die Steilheit direkt unter der Spur. Steile Hänge daneben zählen nur, wenn sie über der Spur liegen und zu ihr hin abfallen (in der Tour unter «Hänge über der Spur prüfen»).</p>
+    <p class="fs-rescue-muted">Eine Einschätzung aus Bulletin und Gelände – keine Lawinenbeurteilung. Vor Ort entscheiden.</p>
+    <div class="fs-rescue-actions"><button type="button" class="btn secondary" data-close>Schliessen</button></div></div>`;
+  box.addEventListener('click', e=>{ if(e.target === box || e.target.closest('[data-close]')) box.remove(); });
+  document.body.appendChild(box);
+}
+function fsGrmRiskLevel(m, probs){
+  if(!m) return null;
+  if(m.level >= 5 && m.segs.length) return 'hi';
+  if(m.segs.some(sg=> sg.over && sg.core)) return 'hi';
+  if(m.segs.some(sg=> sg.over || (sg.core && probs))) return 'mid';
+  return 'lo';
+}
+function fsTourRisk(t, bul){
+  const m = fsGrmModel(t, bul);
+  if(!m) return null;
+  const rank = {lo: 0, mid: 1, hi: 2}, hasP = fsRcSlfProblems(bul).length > 0;
+  let lvl = fsGrmRiskLevel(m, hasP);
+  const why = [];
+  const over = m.segs.filter(sg=> sg.over), core = m.segs.filter(sg=> sg.core);
+  // im Problembereich: die steilste Stelle dort nennen (nicht die steilste des ganzen Abschnitts)
+  const fmtSg = sg=>{ const p = (sg.core && sg.corePt) || sg.max; return ((FS_RC_CLASSES[Math.min(5, p.k) - 1] || {}).label || sg.range) + (p.ai != null ? ' ' + FS_RC_ASP[p.ai] : '') + (p.ele != null ? ', ' + fsRcFmtE(p.ele) + ' m' : ''); };
+  if(over.some(sg=> sg.core)) why.push(over.filter(sg=> sg.core).length + ' steile ' + (over.filter(sg=> sg.core).length === 1 ? 'Stelle' : 'Stellen') + ' über dem Richtwert im Problembereich (' + fmtSg(over.find(sg=> sg.core)) + ')');
+  else if(over.length) why.push(over.length + ' steile ' + (over.length === 1 ? 'Stelle' : 'Stellen') + ' über dem Richtwert, ausserhalb des Problembereichs (' + fmtSg(over[0]) + ')');
+  else if(core.length && hasP) why.push('steile Stellen im Problembereich, unter dem Richtwert (' + fmtSg(core[0]) + ')');
+  // Hänge über der Spur (nur wenn in der Tour gerechnet)
+  const line = fsRcLine(t), above = line ? fsRcAboveAll()[fsRcKey(t, line)] : null;
+  if(above && above.n){
+    const probs = fsRcSlfProblems(bul);
+    const inP = !probs.length || probs.some(pr=> (!pr.aspects.length || pr.aspects.indexOf(above.asp) >= 0) && (!pr.lower || above.top == null || above.top >= pr.lower));
+    const a = inP ? 'hi' : 'mid';
+    if(rank[a] > rank[lvl]) lvl = a;
+    why.push('Hang über der Spur über 35° ' + (above.asp || '') + (inP ? ', im Problembereich' : ''));
+  }
+  let unsure = false;
+  if(lvl === 'lo'){
+    const w = fsGrmRiskLevel(fsGrmModel(t, bul, true), hasP);
+    if(w && rank[w] > 0){ unsure = true; why.push('steile Hänge bis 20 m neben der Linie – die genaue Spur entscheidet'); }
+  }
+  if(!why.length) why.push('keine Stelle der Route steiler als der Richtwert, nichts im Problembereich');
+  return {lvl: unsure ? 'unsure' : lvl, why, level: m.level, sub: bul.ratings[0].sub, label: m.label};
 }
 function fsGrmSvg(m){
   const W = 320, H = 200, L = 36, R = 24, T = 10, B = 34, y0 = 25, y1 = 55;
@@ -4900,7 +4990,8 @@ function fsGrmSvg(m){
 function fsGrmHtml(t, bul){
   const m = fsGrmModel(t, bul);
   if(!m) return '';
-  const head = `<span class="fs-slf-red-h">Grafische Reduktionsmethode</span>`;
+  const rk = fsTourRisk(t, bul), rkI = rk && FS_RISK[rk.lvl];
+  const head = `<span class="fs-slf-red-h">Grafische Reduktionsmethode</span>` + (rkI ? `<p class="fs-risk-res is-${rk.lvl}"><i class="fs-risk-sw is-${rk.lvl}"></i><span><b>Risiko der Route: ${rkI.label}</b> – ${esc(rk.why.join('; '))}.</span></p>` : '');
   if(!m.segs.length) return `<div class="fs-grm">${head}<p class="fs-grm-res ok">Keine Stelle der Route ist steiler als 30° – nach der Methode kein Konflikt.</p></div>`;
   const over = m.segs.filter(sg=> sg.over);
   const res = over.length ? `<b>${over.length} ${over.length === 1 ? 'Stelle' : 'Stellen'} über dem Richtwert</b>` : '<b>Alle steilen Stellen im Rahmen</b>';
@@ -8145,19 +8236,21 @@ function fsmSetOverlay(map, id, on, silent){
 function fsHomeChipsSync(map){
   let bar = document.getElementById('fs-ov-chips');
   const on = fsmOverlaysForApp(map).filter(o=> !o.homeOnly && fsmOverlayOn(map, o.id));
-  if(!on.length){ if(bar) bar.hidden = true; return; }
+  const riskLeg = !!(map._fsRiskAny && fsmOverlayOn(map, 'tourrouten'));
+  if(!on.length && !riskLeg){ if(bar) bar.hidden = true; return; }
   if(!bar){
     bar = document.createElement('div');
     bar.id = 'fs-ov-chips';
     bar.setAttribute('aria-label', 'Eingeschaltete Kartenebenen');
     bar.addEventListener('click', (e)=>{
+      if(e.target.closest && e.target.closest('[data-risk-leg]')){ fsRiskInfo(); return; }
       const b = e.target.closest && e.target.closest('[data-ov-off]');
       if(b && fsHomeMap) fsmSetOverlay(fsHomeMap, b.getAttribute('data-ov-off'), false);
     });
     document.body.appendChild(bar);
   }
   bar.hidden = false;
-  bar.innerHTML = on.map(o=> `<button type="button" class="fs-ov-chip" data-ov-off="${o.id}" aria-label="${esc(o.label)} ausschalten">${fsIconHtml(o.icon)}<span>${esc(o.label.replace(/\s*\(.*\)$/, ''))}</span>${fsIconHtml('x')}</button>`).join('');
+  bar.innerHTML = (riskLeg ? fsRiskLegendHtml() : '') + on.map(o=> `<button type="button" class="fs-ov-chip" data-ov-off="${o.id}" aria-label="${esc(o.label)} ausschalten">${fsIconHtml(o.icon)}<span>${esc(o.label.replace(/\s*\(.*\)$/, ''))}</span>${fsIconHtml('x')}</button>`).join('');
 }
 // MeteoSchweiz-Punkte (Webcams, Temperatur, Niederschlag) laden, kurz zwischenspeichern
 const fsPtCache = {};
@@ -17199,20 +17292,25 @@ function fsCardWeatherHtml(t){
 // Exposition und Gipfelhöhe der Tour. Alle Einträge teilen sich einen Abruf (fsSlfAll).
 const fsCardSlf = new Map();
 let fsCardSlfTimer = null;
-function fsCardSlfHtml(t){
-  if(typeof fsRcWithBulletin !== 'function' || !fsRcWithBulletin() || t.tourCategory === 'msl') return '';
+// Bulletin (jetzt gültig) am Ort der Tour aus dem gemeinsamen Abruf; null = keines/noch nicht da (lädt dann)
+function fsTourBulNow(t){
+  if(!t || typeof fsRcWithBulletin !== 'function' || !fsRcWithBulletin() || t.tourCategory === 'msl') return null;
   const p = fsTourPlace(t);
-  if(!p || !isFinite(p.lat) || !isFinite(p.lon) || p.lat < 45.8 || p.lat > 47.9 || p.lon < 5.9 || p.lon > 10.6) return '';
+  if(!p || !isFinite(p.lat) || !isFinite(p.lon) || p.lat < 45.8 || p.lat > 47.9 || p.lon < 5.9 || p.lon > 10.6) return null;
   const key = p.lat.toFixed(2) + ',' + p.lon.toFixed(2);
   const c = fsCardSlf.get(key);
   if(!c){
     fsCardSlf.set(key, {status: 'loading'});
     fsSlfForPoint(p.lat, p.lon).then(r=> fsCardSlf.set(key, {status: 'ok', r}), ()=> fsCardSlf.set(key, {status: 'err'}))
-      .then(()=>{ clearTimeout(fsCardSlfTimer); fsCardSlfTimer = setTimeout(()=>{ if(typeof render === 'function' && !(state.modal)) render(); }, 120); });
-    return '';
+      .then(()=>{ clearTimeout(fsCardSlfTimer); fsCardSlfTimer = setTimeout(()=>{ if(typeof render === 'function' && !(state.modal)) render(); try{ fsHomeRoutesSync(); }catch(e){} }, 120); });
+    return null;
   }
   const bul = c.status === 'ok' && c.r ? c.r.cur : null;
-  if(!bul || !bul.ratings.length) return '';
+  return bul && bul.ratings.length ? bul : null;
+}
+function fsCardSlfHtml(t){
+  const bul = fsTourBulNow(t);
+  if(!bul) return '';
   const top = bul.ratings[0];
   const hit = fsTourSlfHit(t, bul);
   // Kurzkalender: gestern, heute, Ausblick (aus dem Bulletin, wie bei White Risk)
@@ -17222,7 +17320,9 @@ function fsCardSlfHtml(t){
   const evoTxt = [prev && prev.level ? 'gestern ' + fsSlfLevelTxt(prev.level, prev.sub) : '', next ? 'Ausblick ' + fsSlfLevelTxt(next.level, next.sub) : ''].filter(Boolean).join(', ');
   const lbl = 'Lawinengefahr ' + top.level + ', ' + top.label + (hit ? ', steile Stellen der Route im Problembereich des Bulletins' : hit === false ? ', Route nicht im Problembereich' : '');
   const lblFull = lbl + (evoTxt ? ' (' + evoTxt + ')' : '');
-  return `<span class="fs-card-slf${hit ? ' is-hit' : ''}${prev || next ? ' has-evo' : ''}" role="img" aria-label="${esc(lblFull)}" title="${esc(lblFull)}">${sq(prev, 'prev')}<i style="--lvl:${top.color}">${prev || next ? fsSlfLevelTxt(top.level, top.sub) : top.level}</i>${next ? '<em>→</em>' + sq(next, 'next') : ''}${hit ? fsIconHtml('alert') + '<b>Problem</b>' : ''}</span>`;
+  const rk = fsTourRisk(t, bul), rkI = rk && FS_RISK[rk.lvl];
+  const rkHtml = rkI ? `<span class="fs-card-risk is-${rk.lvl}" title="${esc('Risiko ' + rkI.label + ': ' + rk.why.join('; '))}" aria-label="${esc('Lawinenrisiko der Route ' + rkI.label)}"><i></i>${rkI.label}</span>` : '';
+  return `<span class="fs-card-slf${hit ? ' is-hit' : ''}${prev || next ? ' has-evo' : ''}" role="img" aria-label="${esc(lblFull)}" title="${esc(lblFull)}">${sq(prev, 'prev')}<i style="--lvl:${top.color}">${prev || next ? fsSlfLevelTxt(top.level, top.sub) : top.level}</i>${next ? '<em>→</em>' + sq(next, 'next') : ''}${hit && !rkI ? fsIconHtml('alert') + '<b>Problem</b>' : ''}</span>${rkHtml}`;
 }
 // Liegt die Tour im Problembereich des Bulletins? true/false, null = unbekannt. Genau mit dem Routen-Check (steile
 // Stellen ab 30° mit Exposition und Höhe; aus dieser Sitzung oder gemerkt), sonst nach Exposition und Gipfelhöhe.
@@ -23054,15 +23154,26 @@ async function fsRcCompute(c){
   const inCH = pts.some(p=> p.lat > 45.8 && p.lat < 47.9 && p.lon > 5.9 && p.lon < 10.6);
   const ll = pts.map(p=> [p.lat, p.lon]);
   const ZS = 15, ZD = 13;
-  const [sl, dem] = await Promise.all([inCH ? fsRcLoad(FS_RC_SLOPE_URL, ZS, ll, 3) : {tiles: new Map(), failed: 0}, fsRcLoad(FS3D_DEM, ZD, ll, 2)]);
+  const [sl, dem] = await Promise.all([inCH ? fsRcLoad(FS_RC_SLOPE_URL, ZS, ll, 8) : {tiles: new Map(), failed: 0}, fsRcLoad(FS3D_DEM, ZD, ll, 2)]);
   if(dem.failed && dem.failed >= dem.tiles.size) return {error: navigator.onLine === false ? 'Offline – der Routen-Check braucht Internet.' : 'Geländedaten nicht erreichbar.', retry: true};
   pts.forEach(p=>{
     if(inCH){
-      const [x, y] = fsRcPx(p.lat, p.lon, ZS);
-      let k = 0;
-      for(let dx = -2; dx <= 2; dx++) for(let dy = -2; dy <= 2; dy++) k = Math.max(k, fsRcClass(fsRcPix(sl.tiles, ZS, x + dx, y + dy)));
-      p.k = k;
-    }else p.k = 0;
+      // k: Steilheit direkt unter der Spur (Mittelwert der 3×3 Pixel ≈ ±3 m, als Median), damit eine steile Flanke
+      // neben einem Rücken oder einer Querung nicht als steile Stelle der Route zählt.
+      // kw: steilste Stelle im Umkreis von etwa 20 m – so ungenau sind gezeichnete Linien und GPX-Spuren oft;
+      // daraus entsteht «unsicher», wenn die Bewertung damit schlechter wäre.
+      const [x, y] = fsRcPx(p.lat, p.lon, ZS), mpx = 40075016.686 * Math.cos(p.lat * Math.PI / 180) / (256 * Math.pow(2, ZS));
+      const near = [], R = Math.max(2, Math.round(20 / mpx));
+      let kw = 0;
+      for(let dx = -R; dx <= R; dx++) for(let dy = -R; dy <= R; dy++){
+        if(dx * dx + dy * dy > R * R) continue;
+        const c = fsRcClass(fsRcPix(sl.tiles, ZS, x + dx, y + dy));
+        if(c > kw) kw = c;
+        if(Math.abs(dx) <= 1 && Math.abs(dy) <= 1) near.push(c);
+      }
+      near.sort((a, b)=> a - b);
+      p.k = near[4] || 0; p.kw = Math.max(kw, p.k);
+    }else{ p.k = 0; p.kw = 0; }
     const [x, y] = fsRcPx(p.lat, p.lon, ZD);
     const e = (dx, dy)=> fsRcEle(fsRcPix(dem.tiles, ZD, x + dx, y + dy));
     const a = e(-1, -1), b = e(0, -1), cc = e(1, -1), dd = e(-1, 0), ff = e(1, 0), g = e(-1, 1), h = e(0, 1), ii = e(1, 1);
@@ -23459,17 +23570,18 @@ async function fsRcRun(key, t){
 }
 /* Kurzfassung des Routen-Checks auf dem Gerät (localStorage «fs-rc-sum», höchstens 300 Linien): nur die steilen
    Stellen (ab 30°) mit Exposition und Höhe – reicht für den Bulletin-Abgleich in der Liste, ohne neu zu rechnen. */
-function fsRcSumAll(){ try{ return fsRcSumAll._c || (fsRcSumAll._c = JSON.parse(localStorage.getItem('fs-rc-sum') || '{}') || {}); }catch(e){ return (fsRcSumAll._c = {}); } }
+// «fs-rc-sum2»: Steilheit an der Spur (k) und im Umkreis von 20 m (kw); die alte Fassung «fs-rc-sum» zählte den Umkreis
+function fsRcSumAll(){ try{ return fsRcSumAll._c || (fsRcSumAll._c = JSON.parse(localStorage.getItem('fs-rc-sum2') || '{}') || {}); }catch(e){ return (fsRcSumAll._c = {}); } }
 function fsRcSumSave(key, pts){
   const seen = new Set(), p = [];
-  pts.forEach(q=>{ if(q.k >= 1 && q.ai != null){ const e = q.ele != null ? Math.round(q.ele / 10) * 10 : null, id = q.ai + ':' + e + ':' + q.k; if(!seen.has(id)){ seen.add(id); p.push([q.ai, e, q.k]); } } });
+  pts.forEach(q=>{ if((q.k >= 1 || q.kw >= 1) && q.ai != null){ const e = q.ele != null ? Math.round(q.ele / 10) * 10 : null, id = q.ai + ':' + e + ':' + q.k + ':' + (q.kw || 0); if(!seen.has(id)){ seen.add(id); p.push([q.ai, e, q.k, q.kw || q.k]); } } });
   const all = fsRcSumAll();
   all[key] = {p, at: Date.now()};
   const keys = Object.keys(all);
   if(keys.length > 300) keys.sort((a, b)=> (all[a].at || 0) - (all[b].at || 0)).slice(0, keys.length - 300).forEach(k=> delete all[k]);
-  try{ localStorage.setItem('fs-rc-sum', JSON.stringify(all)); }catch(e){}
+  try{ localStorage.setItem('fs-rc-sum2', JSON.stringify(all)); localStorage.removeItem('fs-rc-sum'); }catch(e){}
 }
-function fsRcSumPts(key){ const e = fsRcSumAll()[key]; return e ? e.p.map(a=> ({ai: a[0], ele: a[1], k: a[2]})) : null; }
+function fsRcSumPts(key){ const e = fsRcSumAll()[key]; return e ? e.p.map(a=> ({ai: a[0], ele: a[1], k: a[2], kw: a[3] != null ? a[3] : a[2]})) : null; }
 // Routen-Check im Hintergrund für Touren der Liste (eine nach der anderen, nur online)
 const fsRcBgQueue = [];
 let fsRcBgBusy = false;

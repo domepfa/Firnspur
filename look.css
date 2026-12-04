@@ -29,6 +29,7 @@
   /* Hangneigung wie auf der swisstopo-Karte (30–35/35–40/40–45/45–50/über 50°) */
   --disc-ski:#1E6AA0; --disc-hoch:#4E5A9C; --disc-klet:#9A5418; --disc-wand:#3D7A4E;
   --wx-sun:#E0A100; --wx-partly:#C08A1E; --wx-rain:#2B7BD6; --wx-storm:#5A4CC4; --wx-snow:#3FA3DE; --wx-cloud:#6B7A84;
+  --risk-hi:#C8102E; --risk-mid:#D97706; --risk-lo:#2F8A4E; --risk-na:#7A8A94; /* Lawinenrisiko der Routen (Karte, Liste) */
   --slope-1:#F2E50A; --slope-2:#F46F24; --slope-3:#DE055B; --slope-4:#C889BB; --slope-5:#4B4B4B;
   --shadow:0 1px 2px rgba(15,30,39,.05), 0 8px 24px rgba(15,30,39,.06);
   --shadow-lg:0 12px 36px rgba(15,30,39,.16);
@@ -3757,3 +3758,26 @@ html.fs-mapmode .fs-tb-res:not([hidden]){ max-height:60vh; }
   background:var(--paper); color:var(--ink); font:inherit; text-align:left; box-shadow:0 2px 8px rgba(15,30,39,.25); cursor:pointer; }
 .fs-off-cov-lbl b{ font-size:13px; font-weight:800; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .fs-off-cov-lbl small{ font-size:11.5px; color:var(--ink-soft); white-space:nowrap; }
+
+/* ===== Lawinenrisiko der Routen (fsTourRisk) ===== */
+.fs-risk-sw{ display:inline-block; width:22px; height:0; border-top:4px solid var(--risk-lo); border-radius:2px; flex:none; vertical-align:middle; }
+.fs-risk-sw.is-hi{ border-top:6px solid var(--risk-hi); }
+.fs-risk-sw.is-mid{ border-top:4px dashed var(--risk-mid); }
+.fs-risk-sw.is-unsure{ border-top:4px dashed var(--risk-na); }
+.fs-risk-leg{ cursor:pointer; gap:6px; }
+.fs-risk-leg .fs-i{ color:var(--ink-soft) !important; }
+.fs-risk-leg span{ font-weight:600; }
+.fs-risk-leg .fs-risk-sw{ width:18px; margin-left:4px; }
+.fs-card-risk{ display:inline-flex; align-items:center; gap:5px; margin-left:6px; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:800;
+  color:#fff; background:var(--risk-lo); }
+.fs-card-risk i{ width:8px; height:8px; border-radius:50%; background:#fff; }
+.fs-card-risk.is-hi{ background:var(--risk-hi); }
+.fs-card-risk.is-mid{ background:var(--risk-mid); color:#1b1206; }
+.fs-card-risk.is-mid i{ background:transparent; border:2px dashed #1b1206; width:6px; height:6px; }
+.fs-card-risk.is-unsure{ background:var(--risk-na); }
+.fs-card-risk.is-unsure i{ background:transparent; border:2px dashed #fff; width:6px; height:6px; }
+.fs-risk-res{ display:flex; gap:10px; align-items:flex-start; margin:8px 0 10px; padding:10px 12px; border-radius:var(--radius); background:var(--line-soft); font-size:14px; line-height:1.4; }
+.fs-risk-res .fs-risk-sw{ margin-top:9px; }
+.fs-risk-list{ list-style:none; padding:0; margin:8px 0; display:grid; gap:8px; font-size:14px; line-height:1.4; }
+.fs-risk-list li{ display:flex; gap:10px; align-items:flex-start; }
+.fs-risk-list .fs-risk-sw{ margin-top:9px; }
