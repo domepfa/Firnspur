@@ -3781,3 +3781,5 @@ html.fs-mapmode .fs-tb-res:not([hidden]){ max-height:60vh; }
 .fs-risk-list{ list-style:none; padding:0; margin:8px 0; display:grid; gap:8px; font-size:14px; line-height:1.4; }
 .fs-risk-list li{ display:flex; gap:10px; align-items:flex-start; }
 .fs-risk-list .fs-risk-sw{ margin-top:9px; }
+.fs-risk-pleg{ display:flex; flex-wrap:wrap; gap:6px 14px; font-size:13px; margin:4px 0; }
+.fs-risk-pleg span{ display:inline-flex; align-items:center; gap:6px; }

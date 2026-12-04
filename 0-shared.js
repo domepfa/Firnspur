@@ -2188,7 +2188,7 @@ function fsHomeRoutesSync(){
   // Schlüssel: welche Touren + Stand ihrer Linien (neu zeichnen nur bei Änderungen)
   // Lawinenrisiko je Tour (nur mit Bulletin, sonst leer)
   const risk = new Map();
-  if(on && typeof fsTourRisk === 'function') ids.forEach(id=>{ const t = tById.get(id); if(!t) return; try{ const b = fsTourBulNow(t), r = b && fsTourRisk(t, b); if(r) risk.set(id, r.lvl); }catch(e){} });
+  if(on && fsmOverlayOn(map, 'tourrisiko') && typeof fsTourRisk === 'function') ids.forEach(id=>{ const t = tById.get(id); if(!t) return; try{ const b = fsTourBulNow(t), r = b && fsTourRisk(t, b); if(r) risk.set(id, r.lvl); }catch(e){} });
   const key = ids.map(id=>{ const t = tById.get(id); return id + ':' + (t ? (t.updatedAt || '') + ':' + fsTourRoutes(t).map(r=> (r.coords || []).length).join('.') : '') + ':' + (risk.get(id) || ''); }).join(',');
   if(!map.getSource('fs-home-routes')){
     map.addSource('fs-home-routes', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
@@ -4921,6 +4921,10 @@ const FS_RISK = {
 function fsRiskLegendHtml(){
   const sw = k=> `<i class="fs-risk-sw is-${k}"></i>`;
   return `<button type="button" class="fs-ov-chip fs-risk-leg" data-risk-leg aria-label="Legende Lawinenrisiko der Routen – Erklärung">${fsIconHtml('alert')}<span>Risiko</span>${sw('lo')}<span>tief</span>${sw('mid')}<span>mittel</span>${sw('hi')}<span>erhöht</span></button>`;
+}
+function fsRiskPanelLegendHtml(){
+  return `<div class="fs-risk-pleg">${['lo', 'mid', 'hi', 'unsure'].map(k=> `<span><i class="fs-risk-sw is-${k}"></i>${FS_RISK[k].label}</span>`).join('')}</div>
+    <small>Nur mit Lawinenbulletin und eingeschalteten Tour-Routen. Einschätzung, keine Lawinenbeurteilung.</small>`;
 }
 function fsRiskInfo(){
   const box = document.createElement('div'); box.className = 'fs-rescue';
@@ -7920,6 +7924,8 @@ const FSM_OVERLAYS = [
   {id:'wetter', group:'unterwegs', label:'Wetter', icon:'therm', wetter:true},
   // Nur Startkarte: Linien der Touren im Ausschnitt (ab mittlerem Zoom), siehe fsHomeRoutesSync
   {id:'tourrouten', group:'wege', label:'Routen der Touren', short:'Tour-Routen', icon:'map', homeOnly:true},
+  // Nur Startkarte: Routen der Touren nach Lawinenrisiko färben (fsTourRisk); aus = normale Akzentfarbe
+  {id:'tourrisiko', group:'wege', label:'Lawinenrisiko der Routen', short:'Risiko färben', icon:'alert', homeOnly:true, skitourOnly:true, legend:()=> fsRiskPanelLegendHtml()},
   // Nur Startkarte: Hütten, Sektoren, Klettergebiete und Zustiege, die die Liste nicht zeigt (fsHomeExtrasSync)
   {id:'eigene', group:'wege', label:'Hütten und Zustiege', short:'Hütten', icon:'hut', homeOnly:true},
   // Gemeinsame Orte (Parkplatz, Maut, Biwak …), siehe Baustein «Orte»
@@ -8028,6 +8034,13 @@ function fsmPrefs(){
   if(!p.trDefault){
     p.trDefault = true;
     if(!p.on.includes('tourrouten')) p.on.push('tourrouten');
+    fsmSavePrefs(p);
+  }
+  // Risikofarben der Routen: je Disziplin einmalig einschalten (danach gilt die eigene Wahl)
+  p.rkDefault = p.rkDefault && typeof p.rkDefault === 'object' ? p.rkDefault : {};
+  if(app !== 'wandern' && !p.rkDefault[app]){
+    p.rkDefault[app] = true;
+    if(!p.on.includes('tourrisiko')) p.on.push('tourrisiko');
     fsmSavePrefs(p);
   }
   if(fsAppKey() === 'wandern' && !p.wrDefault){
@@ -8236,7 +8249,7 @@ function fsmSetOverlay(map, id, on, silent){
 function fsHomeChipsSync(map){
   let bar = document.getElementById('fs-ov-chips');
   const on = fsmOverlaysForApp(map).filter(o=> !o.homeOnly && fsmOverlayOn(map, o.id));
-  const riskLeg = !!(map._fsRiskAny && fsmOverlayOn(map, 'tourrouten'));
+  const riskLeg = !!(map._fsRiskAny && fsmOverlayOn(map, 'tourrouten') && fsmOverlayOn(map, 'tourrisiko'));
   if(!on.length && !riskLeg){ if(bar) bar.hidden = true; return; }
   if(!bar){
     bar = document.createElement('div');
