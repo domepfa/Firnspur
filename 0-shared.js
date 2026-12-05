@@ -14462,7 +14462,8 @@ const METEOSWISS_FALLBACK_URL = 'https://www.meteoschweiz.admin.ch/';
 // haben die Form meteoswiss.admin.ch/local-forecasts/<ort>/<plz>.html; dieselbe Adresse unter meteoschweiz.admin.ch gab 404.
 function fsMeteoSlug(name){
   const cd = new RegExp('[' + String.fromCharCode(0x0300) + '-' + String.fromCharCode(0x036f) + ']', 'g');
-  return String(name || '').toLowerCase().normalize('NFD').replace(cd, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  // MeteoSchweiz schreibt Umlaute aus (Göschenen → goeschenen); ohne das gab es 404
+  return String(name || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').normalize('NFD').replace(cd, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').replace(/^zuerich$/, 'zurich').replace(/^geneve$/, 'geneva'); // englische Namen bei MeteoSwiss
 }
 async function buildMeteoSwissLink(lat, lon){
   try{
@@ -14485,10 +14486,7 @@ async function buildMeteoSwissLink(lat, lon){
     const plz = props.postalcode || props.postal_code || props.zip;
     const localityRaw = props.locality || props.localadmin || props.county || props.region;
     if(!plz || !localityRaw) return METEOSWISS_FALLBACK_URL;
-    const combiningDiacritics = new RegExp('[' + String.fromCharCode(0x0300) + '-' + String.fromCharCode(0x036f) + ']', 'g');
-    const slug = localityRaw.toLowerCase()
-      .normalize('NFD').replace(combiningDiacritics, '')
-      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    const slug = fsMeteoSlug(localityRaw);
     if(!slug) return METEOSWISS_FALLBACK_URL;
     return `https://www.meteoswiss.admin.ch/local-forecasts/${slug}/${plz}.html`;
   }catch(e){
