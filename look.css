@@ -3763,7 +3763,6 @@ html.fs-mapmode .fs-tb-res:not([hidden]){ max-height:60vh; }
 .fs-risk-sw{ display:inline-block; width:22px; height:0; border-top:4px solid var(--risk-lo); border-radius:2px; flex:none; vertical-align:middle; }
 .fs-risk-sw.is-hi{ border-top:6px solid var(--risk-hi); }
 .fs-risk-sw.is-mid{ border-top:4px dashed var(--risk-mid); }
-.fs-risk-sw.is-unsure{ border-top:4px dashed var(--risk-na); }
 .fs-risk-leg{ cursor:pointer; gap:6px; }
 .fs-risk-leg .fs-i{ color:var(--ink-soft) !important; }
 .fs-risk-leg span{ font-weight:600; }
@@ -3789,3 +3788,22 @@ html.fs-mapmode .fs-tb-res:not([hidden]){ max-height:60vh; }
 .fs-rstats-t small{display:block;color:var(--ink-soft);font-size:.85em;margin-top:2px}
 .fs-rstats-b{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .fs-filled{outline:2px solid var(--accent-ink);outline-offset:1px;transition:outline-color .6s}
+
+/* Lawinen-Schild in der Liste: Stufe | Risiko der Route, antippen = Begründung */
+.fs-card-lw{ display:inline-flex; align-items:stretch; flex:none; height:26px; border-radius:9px; overflow:hidden; border:1px solid var(--line); font-size:12px; font-weight:800; cursor:pointer; }
+.fs-card-lw .lv{ display:grid; place-items:center; min-width:24px; padding:0 6px; background:var(--lvl); font-style:normal; }
+.fs-card-lw .rk{ display:inline-flex; align-items:center; gap:6px; padding:0 10px 0 8px; color:#fff; white-space:nowrap; }
+.fs-card-lw .rk i{ width:10px; height:10px; border-radius:50%; box-sizing:border-box; border:2px solid currentColor; }
+.fs-card-lw.is-hi .rk{ background:var(--risk-hi); }
+.fs-card-lw.is-hi .rk i{ background:currentColor; }
+.fs-card-lw.is-mid .rk{ background:var(--risk-mid); color:#1b1206; }
+.fs-card-lw.is-mid .rk i{ border-style:dashed; }
+.fs-card-lw.is-lo .rk{ background:var(--risk-lo); }
+.fs-risk-tour{ border:2px solid var(--line); }
+.fs-risk-tour.is-hi{ border-color:var(--risk-hi); } .fs-risk-tour.is-mid{ border-color:var(--risk-mid); } .fs-risk-tour.is-lo{ border-color:var(--risk-lo); }
+.fs-risk-tour h3{ display:flex; align-items:center; gap:10px; }
+.fs-risk-dot{ width:14px; height:14px; border-radius:50%; flex:none; box-sizing:border-box; border:3px solid var(--risk-lo); }
+.fs-risk-dot.is-hi{ background:var(--risk-hi); border-color:var(--risk-hi); }
+.fs-risk-dot.is-mid{ border:3px dashed var(--risk-mid); }
+.fs-risk-cal{ display:inline-block; background:var(--line-soft); border-radius:10px; padding:4px 10px; font-size:13px; font-weight:700; margin-top:0; }
+.fs-risk-note{ background:var(--line-soft); border-radius:12px; padding:8px 10px; font-size:14px; }
