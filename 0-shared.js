@@ -2951,6 +2951,7 @@ function fsLoadingStageHtml(){
   return stageLayoutHtml(mapStripHtml({label: '', kind: 'tour', points: [], emptyText: ''}), '<div class="loading">Lade Touren &amp; Hütten …</div>');
 }
 function stageLayoutHtml(mapHtml, sheetHtml){
+  if(!state.loading && typeof fsListModeOn === 'function' && fsListModeOn()) sheetHtml = fsCamInlineHtml();
   return `<div class="fs-stage">${mapHtml}</div><div class="fs-sheet">${sheetHtml}</div>`;
 }
 function mapStripHtml(opts){
@@ -15446,7 +15447,7 @@ function fsCamWallDraw(ov){
   const chip = (k, label)=> `<button type="button" class="chip ${fsCamWallOpts[k] ? 'on' : ''}" data-opt="${k}" aria-pressed="${!!fsCamWallOpts[k]}">${label}</button>`;
   const wx = fsCamWallOpts.view === 'wx';
   ov.querySelectorAll('[data-view]').forEach(b=>{ const on = b.getAttribute('data-view') === (wx ? 'wx' : 'cams'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  ov.querySelector('.fs-camw-h').textContent = wx ? 'Wetter' : 'Webcams';
+  const hEl = ov.querySelector('.fs-camw-h'); if(hEl) hEl.textContent = wx ? 'Wetter' : 'Webcams';
   ov.querySelector('.fs-camw-sub').textContent = wx ? 'Prognose am Gipfel, die nächsten 5 Tage. Tag antippen: nach dem besten Wetter an diesem Tag sortieren.' : 'Eine Webcam pro Tour – die festgelegte, sonst die nächste. Seitlich wischen: weitere Webcams.';
   if(wx){ ov.querySelector('.fs-camw-chips').innerHTML = chip('all', 'Alle Touren'); fsWxWallDraw(ov, tours); return; }
   ov.querySelector('.fs-camw-chips').innerHTML = chip('all', 'Alle Touren') + chip('fresh', 'Nur frische Bilder');
@@ -15469,13 +15470,22 @@ async function fsCamWallLoad(ov){
   }
   if(document.body.contains(ov)) fsCamWallDraw(ov);
 }
-function fsOpenCamWall(view){
-  if(view){ fsCamWallOpts.view = view; fsCamWallRemember(); }
-  const ov = fsSheet(`<button type="button" class="x-btn" data-close aria-label="Schliessen">×</button>
-    <div class="fs-camw-seg" role="tablist"><button type="button" data-view="cams">Webcams</button><button type="button" data-view="wx">Wetter</button></div>
-    <h3 class="fs-camw-h">Webcams</h3><p class="fs-camw-sub"></p>
-    <div class="fs-camw-chips chips"></div><div class="fs-camw-list"></div>`);
-  ov.classList.add('fs-camw-sheet');
+/* ===== Meine Touren: Umschalter Liste · Webcams · Wetter =====
+   Ersetzt den Reiter «Lage»: Webcams und Wetter erscheinen direkt im Blatt statt in einem eigenen Fenster.
+   Touren/Hütten/Gebiete sind darunter Auswahl-Chips (nur in «Liste»). */
+let fsListMode = 'liste';
+const FS_LISTMODE_VIEWS = ['touren', 'msl', 'huetten', 'gebiete', 'sektoren'];
+function fsListModeOn(){ return fsListMode !== 'liste' && FS_LISTMODE_VIEWS.includes(state.view); }
+function fsListSegHtml(){
+  if(!FS_LISTMODE_VIEWS.includes(state.view)) return '';
+  const m = fsListMode;
+  const b = (k, ic, l)=> `<button type="button" class="${m === k ? 'on' : ''}" data-listmode="${k}" aria-pressed="${m === k}">${fsIconHtml(ic)}${l}</button>`;
+  return `<div class="fs-list-seg" role="tablist">${b('liste', 'list', 'Liste')}${b('cams', 'camera', 'Webcams')}${b('wx', 'cloud', 'Wetter')}</div>`;
+}
+function fsCamInlineHtml(){
+  return `<div class="fs-camw-inline"><p class="fs-camw-sub"></p><div class="fs-camw-chips chips"></div><div class="fs-camw-list"></div></div>`;
+}
+function fsCamWallWire(ov, inline){
   // Punkte unter dem Bild beim Wischen mitführen
   ov.addEventListener('scroll', (e)=>{
     const tr = e.target;
@@ -15494,23 +15504,46 @@ function fsOpenCamWall(view){
     const go = e.target.closest('[data-go]');
     if(go){
       const id = go.getAttribute('data-go');
+      if(inline){ navigateToModal({type: 'tour-detail', payload: id}); return; }
       closeTopOverlayLayer();
       navigateToModal({type: 'tour-detail', payload: id});
-      // Tour wieder geschlossen: Liste erneut öffnen
-      clearInterval(fsCamWallBackTimer);
-      let seen = false;
-      fsCamWallBackTimer = setInterval(()=>{
-        const open = !!(state.modal && state.modal.type === 'tour-detail');
-        if(open){ seen = true; return; }
-        if(!seen) return;
-        clearInterval(fsCamWallBackTimer);
-        if(!state.modal && !document.querySelector('.fs-cond-sheet, .overlay')) fsOpenCamWall();
-      }, 400);
-      setTimeout(()=>{ if(!seen) clearInterval(fsCamWallBackTimer); }, 5000);
     }
   });
   fsCamWallDraw(ov);
   if(fsCamWallOpts.view === 'wx') fsWxWallLoad(ov); else fsCamWallLoad(ov);
+}
+// Nach jedem Neuzeichnen der Liste: Webcams/Wetter im Blatt füllen
+function fsCamInlineMount(){
+  document.querySelectorAll('.fs-camw-inline:not([data-on])').forEach(el=>{
+    el.setAttribute('data-on', '1');
+    fsCamWallOpts.view = fsListMode === 'wx' ? 'wx' : 'cams';
+    fsCamWallWire(el, true);
+  });
+}
+if(typeof MutationObserver !== 'undefined'){
+  let fsCamInlineRaf = 0;
+  new MutationObserver(()=>{ if(fsCamInlineRaf) return; fsCamInlineRaf = requestAnimationFrame(()=>{ fsCamInlineRaf = 0; if(document.querySelector('.fs-camw-inline:not([data-on])')) fsCamInlineMount(); }); })
+    .observe(document.documentElement, {childList: true, subtree: true});
+}
+function fsListModeSet(m){
+  fsListMode = ['cams', 'wx'].includes(m) ? m : 'liste';
+  if(fsListMode !== 'liste'){ fsCamWallOpts.view = fsListMode; fsCamWallRemember(); }
+  if(!FS_LISTMODE_VIEWS.includes(state.view)){
+    const t = document.querySelector('[data-act="view-touren"], [data-act="view-tours-context"]');
+    if(t){ t.click(); }
+  }
+  try{ render(); }catch(e){}
+  try{ if(document.documentElement.classList.contains('fs-mapmode') && fsHomeDetent === 'karte') fsHomeSetDetent('mitte'); }catch(e){}
+}
+document.addEventListener('click', (e)=>{
+  const b = e.target.closest && e.target.closest('[data-listmode]');
+  if(!b) return;
+  e.preventDefault(); e.stopPropagation();
+  fsListModeSet(b.getAttribute('data-listmode'));
+}, true);
+// Alter Einstieg (Menü, Knopf auf der Karte): öffnet Webcams bzw. Wetter im Blatt
+function fsOpenCamWall(view){
+  fsListModeSet(view === 'wx' || (!view && fsCamWallOpts.view === 'wx') ? 'wx' : 'cams');
 }
 /* Wetter der Touren: Open-Meteo am Gipfel (Höhe der Tour), ein Abruf für alle Touren; Symbol der nächsten MeteoSchweiz-
    Ortsprognose (bis 15 km), sonst aus dem Wettercode. Nullgradgrenze mittags. Sortieren nach bestem Wetter an einem Tag. */
@@ -25771,6 +25804,7 @@ const FS_ICON_PATHS = {
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',
   camera: 'M4 8h3l2-3h6l2 3h3v12H4zM12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z',
+  list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.5M4.5 12h.5M4.5 18h.5',
   train: 'M7 3h10a2 2 0 0 1 2 2v10a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V5a2 2 0 0 1 2-2zM5 11h14M9 21l1.5-3M15 21l-1.5-3M8.5 14.5h.5M15 14.5h.5',
   bus: 'M6 3h12a1 1 0 0 1 1 1v13H5V4a1 1 0 0 1 1-1zM5 11h14M7 17v3M17 17v3M8 14.5h.5M15.5 14.5h.5',
   cable: 'M3 4l18 3M12 5.5V9M7 9h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM5 14h14',
