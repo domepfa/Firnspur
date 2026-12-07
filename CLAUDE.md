@@ -145,7 +145,8 @@ aus anderen Apps übernehmen.
   nicht auf der Tour-Karte. Die Skispur-Rechnung gewichtet je Rasterzelle (`fsAreaMul`: meiden ×12, bevorzugen ×0.55);
   «Skispur neu rechnen» (`drawAreasRecalc`). Ziehen von Kartenpunkten mit eigener Zeigerverfolgung (FL-Marker, Pointer Capture).
   Tour-Routen auf der Startkarte kräftig mit weissem Rand (`fs-home-routes-case`); Ebene an = in jeder Ansicht sichtbar (Touren: die der Liste, sonst alle;
-  Linie antippen öffnet dort die Tour).
+  Linie antippen öffnet dort die Tour). Eigene Touren gehen beim Antippen vor (`fsHomeOwnRouteHit`, 22 px; SAC-/Info-Klicks warten), mehrere übereinander = kleine Auswahl
+  (`fs-own-pick`); SAC-Skitouren daneben blasser (`ov-skitouren` Deckkraft 0.55, entsättigt).
 - Hm und Zeit aus der geänderten Route (`fsRouteStatsCheck`, nach jedem Neuzeichnen der Routenliste): wird die Aufstiegsroute im Tourformular
   geändert, Hinweis unter der Routenliste (`#fs-routes-stats`) mit Hm (swisstopo-Profil) und Zeit (SAC-Formel, Skitour nur bis zum höchsten Punkt),
   «Übernehmen» füllt `elevationGain`/`duration`; nur bei deutlichem Unterschied, nie automatisch, beim Öffnen nichts.
