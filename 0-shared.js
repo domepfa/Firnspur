@@ -2484,12 +2484,13 @@ function fsHomeDetentPx(d){
   if(d === 'karte'){
     // Bis unter die Suche: Griff, Segment und Suchzeile, ohne angeschnittenen Eintrag (pro Blatt und Höhe gemerkt)
     const sh = document.querySelector('main .fs-sheet'), q = sel=> sh && sh.querySelector(sel);
-    if(sh && sh._fsKarte && sh._fsKarte.vh === vh) return sh._fsKarte.px;
+    const nav = document.documentElement.classList.contains('fs-has-nav') ? 64 : 0; // untere Leiste deckt den Rand
+    if(sh && sh._fsKarte && sh._fsKarte.vh === vh && sh._fsKarte.nav === nav) return sh._fsKarte.px;
     const hgt = el=> el ? el.getBoundingClientRect().height : 0;
     const tb = q(':scope > .toolbar.fs-search-tb') || q(':scope > .toolbar');
     const m = hgt(q(':scope > .fs-grip')) + hgt(q(':scope > .tabs')) + 12 + hgt(tb) + 16;
-    const px = Math.round(Math.max(150, Math.min(Math.round(vh * 0.32), (tb ? m : 170) + 8)));
-    if(sh && tb && m > 60) sh._fsKarte = {vh, px};
+    const px = Math.round(Math.max(150, Math.min(Math.round(vh * 0.32), (tb ? m : 170) + 8))) + nav;
+    if(sh && tb && m > 60) sh._fsKarte = {vh, nav, px};
     return px;
   }
   if(d === 'liste') return vh - top;
@@ -2538,6 +2539,7 @@ function fsHomeApply(animate){
   // Zeigt die Karte alle Einträge, bleiben sie über dem Blatt sichtbar
   if(animate && fsHomeAll && fsHomeDetent !== 'liste') try{ fsHomeFitAll(380); }catch(e){}
   fsmWxReadoutSoon();
+  try{ fsNavSync(); }catch(e){}
 }
 // Von Glas-Leiste und Blatt verdeckter Rand der Karte (nur in der Startansicht)
 function fsHomeInset(){
@@ -3800,7 +3802,81 @@ function fsTzPdfPages(cv, wrap, scale, a){
   return new File([pdf.output('blob')], name, {type: 'application/pdf'});
 }
 // Agenda-Knopf unten links: Kalender öffnet die Agenda, in der Agenda «Schliessen» zurück zur Karte
+/* ===== Untere Leiste (Karte · Meine Touren · + · Termine) =====
+   Ersetzt auf der Startansicht und in der Agenda die schwebenden Knöpfe «Karte», «+ Neue …» und den Agenda-Knopf.
+   «+» öffnet ein Blatt mit allem, was man neu anlegen kann (fsAddSheetOpen). */
+function fsNavEnsure(){
+  let n = document.getElementById('fs-nav');
+  if(n) return n;
+  n = document.createElement('nav'); n.id = 'fs-nav'; n.className = 'fs-nav'; n.setAttribute('aria-label', 'Hauptnavigation'); n.hidden = true;
+  n.innerHTML = `<button type="button" data-nav="karte">${fsIconHtml('map')}<span>Karte</span></button>
+    <button type="button" data-nav="touren">${fsIconHtml('mountain')}<span>Meine Touren</span></button>
+    <button type="button" data-nav="neu" class="fs-nav-plus" aria-label="Neu anlegen"><i>${fsIconHtml('plus')}</i><span>Neu</span></button>
+    <button type="button" data-nav="termine">${fsIconHtml('calendar')}<span>Termine</span></button>`;
+  n.addEventListener('click', e=>{
+    const b = e.target.closest('[data-nav]'); if(!b) return;
+    const k = b.getAttribute('data-nav');
+    const leaveAgenda = ()=>{ if(state.view === 'agenda'){ setView(state._viewBeforeAgenda && state._viewBeforeAgenda !== 'agenda' ? state._viewBeforeAgenda : 'touren'); return true; } return false; };
+    if(k === 'karte'){ const l = leaveAgenda(); setTimeout(()=> fsHomeSetDetent('karte'), l ? 80 : 0); }
+    else if(k === 'touren'){
+      const l = leaveAgenda();
+      setTimeout(()=>{
+        if(!['touren', 'msl'].includes(state.view)){ const t = document.querySelector('.fs-sheet [data-act="view-touren"], .fs-sheet [data-act="view-tours-context"]'); if(t) t.click(); }
+        setTimeout(()=> fsHomeSetDetent(fsHomeDetent === 'liste' ? 'liste' : 'mitte'), 40);
+      }, l ? 80 : 0);
+    }
+    else if(k === 'termine'){ if(state.view !== 'agenda'){ state._viewBeforeAgenda = state.view; setView('agenda'); } }
+    else if(k === 'neu') fsAddSheetOpen();
+  });
+  document.body.appendChild(n);
+  return n;
+}
+function fsNavSync(){
+  if(typeof state === 'undefined' || !document.getElementById('app')) return;
+  const root = document.documentElement, inAg = state.view === 'agenda';
+  const show = (root.classList.contains('fs-mapmode') || inAg) && !!document.querySelector('#app .fs-sheet, #app .agenda-view, #app main');
+  const n = fsNavEnsure();
+  if(n.hidden === show) n.hidden = !show;
+  root.classList.toggle('fs-has-nav', show);
+  const act = inAg ? 'termine' : (fsHomeDetent === 'karte' ? 'karte' : 'touren');
+  n.querySelectorAll('[data-nav]').forEach(b=>{ const on = b.getAttribute('data-nav') === act; b.classList.toggle('on', on); if(on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+}
+// Blatt «Neu»: das Häufige als grosse Kacheln, das Seltenere als Liste
+function fsAddSheetOpen(){
+  const fix = typeof DISC !== 'undefined' && (DISC === 'hoch' || DISC === 'klet');
+  const ll = (()=>{ try{ const c = fsHomeMap.getCenter(); return {lat: +c.lat.toFixed(6), lon: +c.lng.toFixed(6)}; }catch(e){ return null; } })();
+  const tiles = [
+    ['tour', 'mountain', 'Neue Tour', 'Formular mit Gipfel, Route und Angaben'],
+    ['plan', 'compass', 'Route planen', DISC === 'wand' ? 'Auf der Karte zeichnen, auf Wegen rechnen' : 'Auf der Karte zeichnen, Spur rechnen'],
+    ['gpx', 'upload', 'GPX hochladen', 'Neue Tour aus einer GPX-Datei'],
+    fix ? ['kgeb', 'layers', 'Klettergebiet', 'Gebiet mit Sektoren'] : ['geb', 'layers', 'Gebiet', 'Fläche umfahren, Touren sammeln']
+  ];
+  const rows = [['termin', 'calendar', 'Termin'], ['hut', 'hut', 'Hütte']];
+  if(fix && typeof openAddMsl === 'function') rows.unshift(['msl', 'climb', 'Mehrseillängen-Tour']);
+  if(ll) rows.push(['ort', 'pin', 'Geteilter Punkt (Kartenmitte)']);
+  const box = document.createElement('div'); box.className = 'fs-add-ov';
+  box.innerHTML = `<div class="fs-add-sheet" role="dialog" aria-label="Neu anlegen"><div class="fs-grip-s"></div><h2>Neu</h2>
+    <div class="fs-add-grid">${tiles.map(([k, ic, t, d])=> `<button type="button" data-add="${k}"><i>${fsIconHtml(ic)}</i><b>${t}</b><small>${d}</small></button>`).join('')}</div>
+    <div class="fs-add-list">${rows.map(([k, ic, t])=> `<button type="button" data-add="${k}">${fsIconHtml(ic)}<span>${t}</span>${fsIconHtml('chevright')}</button>`).join('')}</div></div>`;
+  const close = ()=> box.remove();
+  box.addEventListener('click', e=>{
+    if(e.target === box){ close(); return; }
+    const b = e.target.closest('[data-add]'); if(!b) return;
+    const k = b.getAttribute('data-add'); close();
+    if(k === 'tour') openAddTour();
+    else if(k === 'plan') fsPlannerOpen();
+    else if(k === 'gpx'){ openAddTour(); setTimeout(()=>{ const i = document.getElementById('gpx-file-input'); if(i) i.click(); }, 120); }
+    else if(k === 'geb') fsGebStart();
+    else if(k === 'kgeb') openAddKlettergebiet();
+    else if(k === 'msl') openAddMsl();
+    else if(k === 'termin') openAddAgenda();
+    else if(k === 'hut') openAddHut();
+    else if(k === 'ort' && ll) fsOpenOrtForm({id: uid('o'), name: '', kind: '', lat: ll.lat, lon: ll.lon, note: '', createdAt: new Date().toISOString(), createdBy: state.myName || ''});
+  });
+  document.body.appendChild(box);
+}
 function fsAgendaBtnSync(){
+  try{ fsNavSync(); }catch(e){}
   const b = document.getElementById('agenda-tab-btn'); if(!b) return;
   const inAg = state.view === 'agenda';
   b.classList.toggle('active', false);

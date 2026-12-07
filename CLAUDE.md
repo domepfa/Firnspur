@@ -275,6 +275,9 @@ aus anderen Apps übernehmen.
   (`auth.token.email === 'firn@spur.so'`); die Cloud Functions prüfen dasselbe (`requireAppAuth`), die Registrierung
   neuer Konten ist in der Konsole abgeschaltet. Die App und die Sicherung melden sich mit diesem Konto an.
 - Agenda: in jeder Gruppe nach Termindatum, spätestes zuoberst (`agendaViewHtml`).
+- Untere Leiste (`fs-nav`, `fsNavEnsure`/`fsNavSync`, auf Startkarte und in der Agenda): Karte (Blatt unten) · Meine Touren (Blatt Mitte) · «+» · Termine.
+  «+» öffnet das Blatt «Neu» (`fsAddSheetOpen`): Neue Tour, Route planen, GPX hochladen, Gebiet bzw. Klettergebiet; darunter Mehrseillängen-Tour, Termin, Hütte,
+  Geteilter Punkt. Solange die Leiste da ist, sind die alten Knöpfe (`.fs-fab`, `#fs-home-mapbtn`, `#agenda-tab-btn`) ausgeblendet; über Blättern, Formularen und Planer verschwindet sie.
 - Agenda-Knopf unten links (`fsAgendaBtnSync`): Kalender öffnet die Agenda, in der Agenda wird er zu «Schliessen» (✕) zurück zur vorherigen Ansicht. Auf der Startkarte ausgeblendet (Agenda dort über das Menü).
 - Termin an einem Tag mit mehreren Touren (Rundtour über zwei Gipfel): «+ Weitere Tour» im Formular, Feld `extraTours` [{tourRef, tourName}]
   neben `tourName`/`tourRef`; Titel überall über `fsAgendaTitle` («A + B»), auf Tourenzettel und im Ablauf je Tour eine Zeile.

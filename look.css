@@ -3812,3 +3812,41 @@ html.fs-mapmode .fs-tb-res:not([hidden]){ max-height:60vh; }
 .fs-own-pick{ display:flex; flex-direction:column; gap:6px; min-width:180px; }
 .fs-own-pick b{ font-size:12px; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.06em; }
 .fs-own-pick button{ text-align:left; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:var(--paper); font:700 14px Manrope, sans-serif; color:var(--ink); }
+
+/* ===== Untere Leiste (Karte · Meine Touren · Neu · Termine) ===== */
+.fs-nav{ position:fixed; left:0; right:0; bottom:0; z-index:45; display:grid; grid-template-columns:repeat(4, 1fr); align-items:start;
+  height:calc(64px + env(safe-area-inset-bottom, 0px)); padding:6px 8px env(safe-area-inset-bottom, 0px); box-sizing:border-box;
+  background:var(--paper); border-top:1px solid var(--line); box-shadow:0 -4px 16px rgba(15,30,39,.08); }
+.fs-nav[hidden]{ display:none; }
+.fs-nav > button{ display:flex; flex-direction:column; align-items:center; gap:3px; min-height:52px; padding:4px 2px; border:0; background:none;
+  color:var(--ink-soft); font:700 11.5px var(--font-ui); cursor:pointer; }
+.fs-nav > button .fs-i{ width:24px; height:24px; }
+.fs-nav > button.on{ color:var(--accent-ink); }
+.fs-nav > button.on::after{ content:''; width:18px; height:3px; border-radius:2px; background:currentColor; margin-top:1px; }
+.fs-nav .fs-nav-plus i{ display:grid; place-items:center; width:52px; height:52px; margin-top:-24px; border-radius:50%; background:var(--ice-deep); color:#fff;
+  box-shadow:0 6px 16px rgba(15,30,39,.28); }
+.fs-nav .fs-nav-plus i .fs-i{ width:26px; height:26px; }
+/* Mit Leiste: die alten schwebenden Knöpfe weg */
+html.fs-has-nav :is(body > .fs-fab, .fs-fab, #fs-home-mapbtn, #agenda-tab-btn){ display:none !important; }
+html.fs-has-nav:not(.fs-mapmode) #app{ padding-bottom:calc(76px + env(safe-area-inset-bottom, 0px)); }
+/* Leiste weg, wenn etwas darüber liegt */
+html:is(.fs-sheet-open, .fs-planning, .fs-mapfull, .fs-filter-open) .fs-nav, body:has(.overlay) .fs-nav, body:has(.fs-add-ov) .fs-nav,
+body:has(.fs-rescue) .fs-nav{ display:none; }
+/* Blatt «Neu» */
+.fs-add-ov{ position:fixed; inset:0; z-index:200; background:rgba(15,30,39,.38); display:flex; align-items:flex-end; justify-content:center; }
+.fs-add-sheet{ width:100%; max-width:560px; background:var(--paper); color:var(--ink); border-radius:24px 24px 0 0;
+  padding:10px 16px calc(18px + env(safe-area-inset-bottom, 0px)); box-sizing:border-box; animation:fsAddUp .22s ease-out; }
+@keyframes fsAddUp{ from{ transform:translateY(40px); opacity:.4; } to{ transform:none; opacity:1; } }
+.fs-add-sheet .fs-grip-s{ width:40px; height:5px; border-radius:3px; background:var(--line); margin:0 auto 6px; }
+.fs-add-sheet h2{ font:400 28px var(--font-display); margin:4px 4px 12px; }
+.fs-add-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.fs-add-grid button{ display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-height:116px; padding:14px; border-radius:18px; border:1px solid var(--line-soft);
+  background:var(--cream); color:var(--ink); text-align:left; cursor:pointer; font-family:var(--font-ui); }
+.fs-add-grid i{ display:grid; place-items:center; width:42px; height:42px; border-radius:12px; background:var(--paper); color:var(--accent-ink); }
+.fs-add-grid b{ font-size:15px; }
+.fs-add-grid small{ font-size:12px; color:var(--ink-soft); line-height:1.3; }
+.fs-add-list{ margin-top:12px; border-top:1px solid var(--line); display:flex; flex-direction:column; }
+.fs-add-list button{ display:flex; align-items:center; gap:12px; min-height:52px; padding:0 4px; border:0; background:none; color:var(--ink);
+  font:600 15px var(--font-ui); text-align:left; cursor:pointer; }
+.fs-add-list button span{ flex:1; }
+.fs-add-list button .fs-i:last-child{ color:var(--ink-faint); }
