@@ -4924,14 +4924,27 @@ function fsGrmModel(t, bul, wide){
       if(!probs.length || probs.some(pr=> fsRcInProblem(Object.assign({}, q, {k}), pr))){ sg.core = true; if(!sg.corePt || k > kOf(sg.corePt)) sg.corePt = q; }
     });
     if(!sg.max) return;
-    sg.x = sg.core ? lvl : Math.max(1, lvl - 1);
-    sg.thr = 50 - 5 * Math.min(4, sg.x);
-    // steilste Klasse, die zusammenhängend mindestens FS_GRM_MINLEN lang ist; kürzere Stellen zählen nicht
-    let kq = 0; for(let c = 5; c >= 1; c--) if(len[c - 1] >= FS_GRM_MINLEN){ kq = c; break; }
-    const kmax = Math.min(5, kOf(sg.max)), k = kq || kmax;
-    sg.short = !kq || kq < kmax; sg.len = Math.round(len[kmax - 1] || 0); sg.lenK = Math.round(len[k - 1] || 0);
+    // Problembereich und Rest getrennt: im Problembereich zählt nur, was dort selbst zusammenhängend steil ist
+    const lenC = [0, 0, 0, 0, 0], cur = [0, 0, 0, 0, 0];
+    let prev = null;
+    r.p.forEach(q=>{
+      const k = kOf(q), inC = k >= 1 && (!probs.length || probs.some(pr=> fsRcInProblem(Object.assign({}, q, {k}), pr)));
+      const d = prev && prev.lat != null && q.lat != null ? Math.min(60, fsRcHav([prev.lat, prev.lon], [q.lat, q.lon])) : 15;
+      for(let c = 1; c <= 5; c++){ cur[c - 1] = inC && k >= c ? cur[c - 1] + d : 0; lenC[c - 1] = Math.max(lenC[c - 1], cur[c - 1]); }
+      prev = q;
+    });
+    const kqOf = L=>{ for(let c = 5; c >= 1; c--) if(L[c - 1] >= FS_GRM_MINLEN) return c; return 0; };
+    const kq = kqOf(len), kqC = kqOf(lenC), kmax = Math.min(5, kOf(sg.max));
+    const thrC = 50 - 5 * Math.min(4, lvl), thrO = 50 - 5 * Math.min(4, Math.max(1, lvl - 1));
+    sg.overCore = !!kqC && (r0.level >= 5 || 27.5 + 5 * kqC > thrC);
+    const overOut = !!kq && (r0.level >= 5 || 27.5 + 5 * kq > thrO);
+    sg.over = sg.overCore || overOut;
+    const useC = sg.overCore || (!overOut && sg.core);
+    sg.x = useC ? lvl : Math.max(1, lvl - 1); sg.thr = useC ? thrC : thrO;
+    const k = (useC ? kqC : kq) || kmax, L = useC ? lenC : len;
+    sg.short = !(useC ? kqC : kq) || k < kmax; sg.len = Math.round(len[kmax - 1] || 0); sg.lenK = Math.round(L[k - 1] || 0);
     sg.deg = 27.5 + 5 * k; sg.range = (FS_RC_CLASSES[kmax - 1] || {}).label || '';
-    sg.over = (r0.level >= 5 && !!kq) || (!!kq && sg.deg > sg.thr);
+    sg.coreShown = useC;
     segs.push(sg);
   });
   segs.sort((a, b)=> (b.over - a.over) || (b.deg - a.deg));
@@ -5009,7 +5022,7 @@ function fsGrmRiskLevel(m, probs){
   if(!m) return null;
   if(m.level >= 5 && m.segs.some(sg=> sg.over)) return 'hi';
   // Nennt das Bulletin keine Lawinenprobleme, gibt es keine Kernzone im eigentlichen Sinn: höchstens «mittel»
-  if(probs && m.segs.some(sg=> sg.over && sg.core)) return 'hi';
+  if(probs && m.segs.some(sg=> sg.overCore)) return 'hi';
   if(m.segs.some(sg=> sg.over || (sg.core && probs))) return 'mid';
   return 'lo';
 }
@@ -5021,8 +5034,9 @@ function fsTourRisk(t, bul){
   const why = [];
   const over = m.segs.filter(sg=> sg.over), core = m.segs.filter(sg=> sg.core);
   // im Problembereich: die steilste Stelle dort nennen (nicht die steilste des ganzen Abschnitts)
-  const fmtSg = sg=>{ const p = (sg.core && sg.corePt) || sg.max; return ((FS_RC_CLASSES[Math.min(5, p.k) - 1] || {}).label || sg.range) + (p.ai != null ? ' ' + FS_RC_ASP[p.ai] : '') + (p.ele != null ? ', ' + fsRcFmtE(p.ele) + ' m' : '') + (sg.lenK >= 30 ? ', ' + (Math.round(sg.lenK / 10) * 10) + ' m lang' : ''); };
-  if(over.some(sg=> sg.core)) why.push(over.filter(sg=> sg.core).length + ' steile ' + (over.filter(sg=> sg.core).length === 1 ? 'Stelle' : 'Stellen') + ' über dem Richtwert ' + (hasP ? 'im Problembereich' : '– Bulletin nennt keine Lawinenprobleme') + ' (' + fmtSg(over.find(sg=> sg.core)) + ')');
+  const fmtSg = sg=>{ const p = (sg.coreShown && sg.corePt) || sg.max; return ((FS_RC_CLASSES[Math.min(5, p.k) - 1] || {}).label || sg.range) + (p.ai != null ? ' ' + FS_RC_ASP[p.ai] : '') + (p.ele != null ? ', ' + fsRcFmtE(p.ele) + ' m' : '') + (sg.lenK >= 30 ? ', ' + (Math.round(sg.lenK / 10) * 10) + ' m lang' : ''); };
+  const oc = over.filter(sg=> sg.overCore);
+  if(oc.length) why.push(oc.length + ' steile ' + (oc.length === 1 ? 'Stelle' : 'Stellen') + ' über dem Richtwert ' + (hasP ? 'im Problembereich' : '– Bulletin nennt keine Lawinenprobleme') + ' (' + fmtSg(oc[0]) + ')');
   else if(over.length) why.push(over.length + ' steile ' + (over.length === 1 ? 'Stelle' : 'Stellen') + ' über dem Richtwert, ausserhalb des Problembereichs (' + fmtSg(over[0]) + ')');
   else if(core.length && hasP) why.push('steile Stellen im Problembereich, unter dem Richtwert (' + fmtSg(core[0]) + ')');
   // Hänge über der Spur (nur wenn in der Tour gerechnet)
