@@ -1402,11 +1402,10 @@ function shellHtml__sw(){
         </div>
       </details>
     </div>
-    <div class="tabs"><div class="tabs-inner">
-      <button class="tab ${state.view==='gebiete'?'active':''}" data-act="view-gebiete">${fsIconHtml('mountain')}Gebiete</button>
+    <div class="tabs">${fsListSegHtml()}<div class="tabs-inner fs-kind-chips"${fsListModeOn() ? ' hidden' : ''}>
       <button class="tab ${state.view==='touren'?'active':''}" data-act="view-touren">${fsIconHtml(DISC === 'wand' ? 'walk' : 'snow')}Touren</button>
       <button class="tab ${state.view==='huetten'?'active':''}" data-act="view-huetten">${fsIconHtml('hut')}Hütten</button>
-      <button class="tab fs-tab-lage" data-act="open-lage" aria-label="Lage: Wetter und Webcams meiner Touren">${fsIconHtml('cam-wx')}Lage</button>
+      <button class="tab ${state.view==='gebiete'?'active':''}" data-act="view-gebiete">${fsIconHtml('mountain')}Gebiete</button>
       ${state.view==='abgeschlossen' ? `<button class="tab active" data-act="view-abgeschlossen">✓ Erledigt</button>` : ''}
     </div></div>
   </div>
@@ -6167,18 +6166,16 @@ function shellHtml__fix(){
         </div>
       </details>
     </div>
-    <div class="tabs"><div class="tabs-inner">
+    <div class="tabs">${fsListSegHtml()}<div class="tabs-inner fs-kind-chips"${fsListModeOn() ? ' hidden' : ''}>
       ${state.tourCategoryContext==='msl' ? `
-        <button class="tab ${state.view==='sektoren'?'active':''}" data-act="view-sektoren">${fsIconHtml('mountain')}Gebiete</button>
         <button class="tab ${(state.view==='touren'||state.view==='msl')?'active':''}" data-act="view-tours-context">${fsIconHtml('climb')}Touren</button>
         <button class="tab ${state.view==='huetten'?'active':''}" data-act="view-huetten">${fsIconHtml('hut')}Hütten</button>
-        <button class="tab fs-tab-lage" data-act="open-lage" aria-label="Lage: Wetter und Webcams meiner Touren">${fsIconHtml('cam-wx')}Lage</button>
+        <button class="tab ${state.view==='sektoren'?'active':''}" data-act="view-sektoren">${fsIconHtml('mountain')}Gebiete</button>
         ${state.view==='abgeschlossen' ? `<button class="tab active" data-act="view-abgeschlossen">✓ Erledigt</button>` : ''}
       ` : `
-        <button class="tab ${state.view==='sektoren'?'active':''}" data-act="view-sektoren">${fsIconHtml('mountain')}Gebiete</button>
         <button class="tab ${(state.view==='touren'||state.view==='msl')?'active':''}" data-act="view-tours-context">${fsIconHtml('climb')}Touren</button>
         <button class="tab ${state.view==='huetten'?'active':''}" data-act="view-huetten">${fsIconHtml('hut')}Hütten</button>
-        <button class="tab fs-tab-lage" data-act="open-lage" aria-label="Lage: Wetter und Webcams meiner Touren">${fsIconHtml('cam-wx')}Lage</button>
+        <button class="tab ${state.view==='sektoren'?'active':''}" data-act="view-sektoren">${fsIconHtml('mountain')}Gebiete</button>
         ${state.view==='abgeschlossen' ? `<button class="tab active" data-act="view-abgeschlossen">✓ Erledigt</button>` : ''}
       `}
     </div></div>
