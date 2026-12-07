@@ -2177,6 +2177,18 @@ function fsHomeTourLines(t){
   const toLL = q=> Array.isArray(q) ? [+q[1], +q[0]] : [+(q.lon != null ? q.lon : q.lng), +q.lat];
   return fsTourRoutes(t).map(r=> (r.coords || []).map(toLL).filter(c=> isFinite(c[0]) && isFinite(c[1]))).filter(c=> c.length > 1);
 }
+// Eigene Tour-Linie an dieser Stelle (bis 22 px daneben)? Id der Tour, sonst ''. Eigene Touren haben Vorrang vor SAC-Routen.
+function fsHomeOwnRouteHit(map, pt){
+  if(!map || map !== fsHomeMap || !map.getLayer('fs-home-routes') || !fsmOverlayOn(map, 'tourrouten') || fsPlanner || fsCtxOwner === 'edit') return '';
+  const r = 22, box = [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]];
+  const hits = map.queryRenderedFeatures(box, {layers: ['fs-home-route-sel', 'fs-home-routes', 'fs-home-routes-dash'].filter(l=> map.getLayer(l))});
+  return (hits.length && hits[0].properties && hits[0].properties.id) || '';
+}
+function fsHomeOwnRouteIds(map, pt){
+  const r = 22, box = [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]];
+  const hits = map.queryRenderedFeatures(box, {layers: ['fs-home-route-sel', 'fs-home-routes', 'fs-home-routes-dash'].filter(l=> map.getLayer(l))});
+  return [...new Set(hits.map(h=> h.properties && h.properties.id).filter(Boolean))];
+}
 function fsHomeRoutesSync(){
   const map = fsHomeMap;
   if(!map || !map._fsmLoaded || !map.getStyle()) return;
@@ -2185,6 +2197,8 @@ function fsHomeRoutesSync(){
   const on = fsmOverlayOn(map, 'tourrouten');
   const ids = !on ? [] : isTours ? fsHomePts.points.map(p=> p.id) : (state.tours || []).map(t=> t.id);
   const tById = new Map((state.tours || []).map(t=> [t.id, t]));
+  // SAC-Skitouren blasser, solange die eigenen Touren gezeigt werden (eigene klar im Vordergrund)
+  if(map.getLayer('ov-skitouren')){ try{ map.setPaintProperty('ov-skitouren', 'raster-opacity', on ? 0.55 : 1); map.setPaintProperty('ov-skitouren', 'raster-saturation', on ? -0.55 : 0); }catch(e){} }
   // Schlüssel: welche Touren + Stand ihrer Linien (neu zeichnen nur bei Änderungen)
   // Lawinenrisiko je Tour (nur mit Bulletin, sonst leer)
   const risk = new Map();
@@ -2217,10 +2231,20 @@ function fsHomeRoutesSync(){
       if(fsPlanner || fsCtxOwner === 'edit' || !fsmOverlayOn(map, 'tourrouten') || !map.getLayer('fs-home-routes')) return;
       const tg = e.originalEvent && e.originalEvent.target;
       if(tg && tg.closest && tg.closest('.fs-home-pin, .fs-home-tpt, .fs-home-clu')) return;
-      const r = 14, box = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
-      const hits = map.queryRenderedFeatures(box, {layers: ['fs-home-route-sel', 'fs-home-routes', 'fs-home-routes-dash'].filter(l=> map.getLayer(l))});
-      const id = hits.length && hits[0].properties && hits[0].properties.id;
+      const id = fsHomeOwnRouteHit(map, e.point);
       if(!id) return;
+      const ids = fsHomeOwnRouteIds(map, e.point);
+      if(ids.length > 1){
+        // Mehrere eigene Touren an dieser Stelle: kurz wählen
+        if(e.originalEvent) e.originalEvent._fsmHandled = true;
+        if(map._fsOwnPick && Date.now() - map._fsOwnPick < 400) return; // preclick + click
+        map._fsOwnPick = Date.now();
+        const box = document.createElement('div'); box.className = 'fs-own-pick';
+        box.innerHTML = '<b>Deine Touren hier</b>' + ids.map(x=>{ const tt = (state.tours || []).find(q=> q.id === x); return tt ? `<button type="button" data-id="${esc(x)}">${esc(tt.name || 'Tour')}</button>` : ''; }).join('');
+        const pop = fsmPopup(map, e.lngLat, box);
+        box.addEventListener('click', ev=>{ const b = ev.target.closest('button[data-id]'); if(!b) return; pop.remove(); const x = b.getAttribute('data-id'), q = fsHomePts && fsHomePts.points.find(p=> p.id === x); if(q) fsHomeCard(q); else openTourDetail(x); });
+        return;
+      }
       const pt = fsHomePts && fsHomePts.points.find(q=> q.id === id);
       if(e.originalEvent) e.originalEvent._fsmHandled = true;
       if(pt) fsHomeCard(pt);
@@ -8313,6 +8337,7 @@ function fsmSetOverlay(map, id, on, silent){
   if(map.getLayer(lid)) map.setLayoutProperty(lid, 'visibility', on ? 'visible' : 'none');
   if(map.getLayer(lid + '-hatch')) map.setLayoutProperty(lid + '-hatch', 'visibility', on ? 'visible' : 'none');
   map._fsm.overlays[id] = !!on;
+  if(id === 'skitouren' && fsmIsHomeMap(map)) setTimeout(()=> fsHomeRoutesSync(), 0); // SAC blass neben eigenen Touren
   if(o.geojson && map._fsm.slfCards) fsmSlfCardsPlace(map);
   if(o.drift && on) fsDriftStart(map);
   if(!silent){
@@ -10258,6 +10283,7 @@ function fsmWireInfoClicks(map, opts){
   }, true);
   map.on('click', async (e)=>{
     if(e.originalEvent && e.originalEvent._fsmHandled) return;
+    if(typeof fsHomeOwnRouteHit === 'function' && fsHomeOwnRouteHit(map, e.point)) return; // eigene Tour geht vor
     if(map._fsInfoBlock && map._fsInfoBlock()) return; // Grosse Karte: Planer/Punkt setzen wartet auf den Tipp
     const wasBusy = busy;
     const shown = await fsmHandleInfoClick(map, {lat: e.lngLat.lat, lng: e.lngLat.lng}, opts);
