@@ -3866,7 +3866,7 @@ function fsAddSheetOpen(){
     const k = b.getAttribute('data-add'); close();
     if(k === 'tour') openAddTour();
     else if(k === 'plan') fsPlannerOpen();
-    else if(k === 'gpx'){ openAddTour(); setTimeout(()=>{ const i = document.getElementById('gpx-file-input'); if(i) i.click(); }, 120); }
+    else if(k === 'gpx'){ if(typeof DISC !== 'undefined' && DISC === 'klet'){ openAddTour(); setTimeout(()=>{ const i = document.getElementById('gpx-file-input'); if(i) i.click(); }, 120); } else fsGpxImportPick(); }
     else if(k === 'geb') fsGebStart();
     else if(k === 'kgeb') openAddKlettergebiet();
     else if(k === 'msl') openAddMsl();
@@ -26937,6 +26937,360 @@ async function fsAttachPlanToTour(t, coords, plan, type, name){
   return ok;
 }
 
+/* ===== GPX-Import-Assistent =====
+   «+» → GPX hochladen (`fsGpxImportPick`): Datei lesen, Höhenprofil (swisstopo, ohne Netz die Höhen der Datei), Gipfel entlang der Spur
+   erkennen (Prominenz ≥ FS_GPXI_PROM, `fsGpxiPeaks`), an der tiefsten Stelle zwischen zwei Gipfeln schneiden. Ein Gipfel: wie bisher ins
+   Tourformular (leere Felder vorbefüllt). Mehrere: Blatt mit «Zwei Touren» (Vorgabe) oder «Eine Tour mit zwei Gipfeln»; je Teil Name und Höhe
+   aus swisstopo (Vektorkacheln, Ebene mountain_peak), eigene Tour bis FS_GPXI_NEAR m beim Gipfel (dann als Route dazu) und in der Skitour
+   die SAC-Route für Schwierigkeit und Zeit; sonst Hm aus dem Profil und Zeit nach SAC-Formel. Gespeichert wird erst nach «Speichern». */
+const FS_GPXI_PROM = 80, FS_GPXI_NEAR = 300, FS_GPXI_STEP = 25;
+const FS_GPXI_COLORS = ['--disc-ski', '--disc-klet', '--disc-hoch', '--disc-wand'];
+function fsGpxImportPick(){
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.gpx,application/gpx+xml'; inp.hidden = true;
+  document.body.appendChild(inp);
+  inp.addEventListener('change', ()=>{ const f = inp.files && inp.files[0]; inp.remove(); if(f) fsGpxImportFile(f); });
+  inp.click();
+}
+function fsGpxiParse(text){
+  const doc = new DOMParser().parseFromString(text || '', 'text/xml');
+  let els = Array.from(doc.getElementsByTagName('trkpt'));
+  if(els.length < 2) els = Array.from(doc.getElementsByTagName('rtept'));
+  const pts = els.map(e=>{
+    const el = e.getElementsByTagName('ele')[0];
+    return {lat: parseFloat(e.getAttribute('lat')), lon: parseFloat(e.getAttribute('lon')), ele: el ? parseFloat(el.textContent) : NaN};
+  }).filter(p=> isFinite(p.lat) && isFinite(p.lon));
+  const nm = doc.getElementsByTagName('name')[0];
+  return {pts, name: nm ? nm.textContent.trim() : ''};
+}
+// Gleichmässig alle FS_GPXI_STEP m: {d, lat, lon, ele (aus der Datei, falls vorhanden)}
+function fsGpxiResample(pts){
+  const cum = [0];
+  for(let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + fsGeoDist(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon));
+  const total = cum[cum.length - 1], out = [];
+  let j = 0;
+  for(let d = 0; d <= total + 0.1; d += FS_GPXI_STEP){
+    const dd = Math.min(d, total);
+    while(j < pts.length - 2 && cum[j + 1] < dd) j++;
+    const seg = Math.max(1e-9, cum[j + 1] - cum[j]), f = Math.min(1, Math.max(0, (dd - cum[j]) / seg)), a = pts[j], b = pts[j + 1] || a;
+    const ele = isFinite(a.ele) && isFinite(b.ele) ? a.ele + (b.ele - a.ele) * f : (isFinite(a.ele) ? a.ele : b.ele);
+    out.push({d: dd, lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, ele});
+  }
+  if(out.length && out[out.length - 1].d < total - 1){ const z = pts[pts.length - 1]; out.push({d: total, lat: z.lat, lon: z.lon, ele: z.ele}); }
+  return out;
+}
+// Höhen: swisstopo-Profil (genauer als GPS), ohne Netz die Höhen der Datei
+async function fsGpxiHeights(S){
+  if(navigator.onLine !== false){
+    try{
+      const e = await fsrElevation(S.map(s=> [s.lat, s.lon]));
+      const P = e.profile || [];
+      if(P.length > 1){
+        const sc = S[S.length - 1].d / Math.max(1, P[P.length - 1].distM);
+        let k = 0;
+        S.forEach(s=>{
+          const d = s.d / sc;
+          while(k < P.length - 2 && P[k + 1].distM < d) k++;
+          const a = P[k], b = P[k + 1] || a, f = Math.min(1, Math.max(0, (d - a.distM) / Math.max(1e-9, b.distM - a.distM)));
+          s.h = a.eleM + (b.eleM - a.eleM) * f;
+        });
+        return 'swisstopo';
+      }
+    }catch(e){}
+  }
+  if(S.filter(s=> isFinite(s.ele)).length < S.length * 0.8) return '';
+  let last = S.find(s=> isFinite(s.ele)).ele;
+  S.forEach(s=>{ if(isFinite(s.ele)) last = s.ele; s.h = last; });
+  return 'gpx';
+}
+// Gipfel entlang des Profils: Prominenz = Abstieg bis zur höheren Seite; endet die Spur oben, zählt nur der Aufstieg
+function fsGpxiPeaks(h, prom){
+  const n = h.length, res = [];
+  for(let i = 0; i < n; i++){
+    if(!((i === 0 || h[i] > h[i - 1]) && (i === n - 1 || h[i] >= h[i + 1]))) continue;
+    let lmin = h[i], j = i - 1; for(; j >= 0; j--){ if(h[j] > h[i]) break; if(h[j] < lmin) lmin = h[j]; }
+    let rmin = h[i], k = i + 1; for(; k < n; k++){ if(h[k] > h[i]) break; if(h[k] < rmin) rmin = h[k]; }
+    let dl = h[i] - lmin, dr = h[i] - rmin;
+    if(j < 0 && dl < prom) continue; // Spur beginnt oben (z. B. Bahn, Hütte): kein Gipfel
+    if(k >= n && dr < prom) dr = Infinity; // Spur endet am Gipfel: zählt
+    const p = Math.min(dl, dr);
+    if(isFinite(p) && p >= prom) res.push(i);
+  }
+  return res;
+}
+function fsGpxiDur(h){ const mm = Math.max(15, Math.round(h * 4) * 15); return Math.floor(mm / 60) + (mm % 60 ? ':' + String(mm % 60).padStart(2, '0') : ''); }
+// Kennzahlen eines Stücks: Hm, Länge, Zeit (Skitour: bis zum höchsten Punkt)
+function fsGpxiStats(S){
+  let up = 0, down = 0, ref = S[0].h, top = 0;
+  S.forEach((s, i)=>{ const d = s.h - ref; if(d >= 2){ up += d; ref = s.h; } else if(d <= -2){ down -= d; ref = s.h; } if(s.h > S[top].h) top = i; });
+  const ski = fsAppKey() === 'firnspur';
+  let hrs;
+  if(ski){
+    let u = 0, r = S[0].h; for(let i = 1; i <= top; i++){ const d = S[i].h - r; if(d >= 2){ u += d; r = S[i].h; } else if(d <= -2) r = S[i].h; }
+    hrs = ((S[top].d - S[0].d) / 1000 + u / 100) / 4;
+  }else hrs = fsrHikeSeconds(S[S.length - 1].d - S[0].d, up, down) / 3600;
+  return {up: Math.round(up / 10) * 10, down: Math.round(down / 10) * 10, km: (S[S.length - 1].d - S[0].d) / 1000, dur: fsGpxiDur(hrs), top: S[top]};
+}
+// Gipfelname und Höhe aus den swisstopo-Vektorkacheln (Ebene mountain_peak), nächster bis FS_GPXI_NEAR m
+const fsGpxiTileCache = new Map();
+function fsVtPoints(buf, layer){
+  const b = new Uint8Array(buf); let pos = 0;
+  const varint = ()=>{ let r = 0, s = 0, x; do{ x = b[pos++]; r += (x & 0x7f) * Math.pow(2, s); s += 7; }while(x >= 0x80); return r; };
+  const skip = wt=>{ if(wt === 0) varint(); else if(wt === 1) pos += 8; else if(wt === 2){ const l = varint(); pos += l; } else if(wt === 5) pos += 4; };
+  const str = end=> new TextDecoder().decode(b.subarray(pos, end));
+  const out = [];
+  while(pos < b.length){
+    const tag = varint(), fn = Math.floor(tag / 8), wt = tag & 7;
+    if(fn !== 3 || wt !== 2){ skip(wt); continue; }
+    const lend = varint() + pos;
+    let name = '', keys = [], vals = [], feats = [], extent = 4096;
+    while(pos < lend){
+      const t2 = varint(), f2 = Math.floor(t2 / 8), w2 = t2 & 7;
+      if(f2 === 1 && w2 === 2){ const l = varint(); name = str(pos + l); pos += l; }
+      else if(name && name !== layer){ skip(w2); }
+      else if(f2 === 3 && w2 === 2){ const l = varint(); keys.push(str(pos + l)); pos += l; }
+      else if(f2 === 4 && w2 === 2){
+        const vend = varint() + pos; let v = null;
+        while(pos < vend){
+          const t3 = varint(), f3 = Math.floor(t3 / 8), w3 = t3 & 7;
+          if(f3 === 1 && w3 === 2){ const l = varint(); v = str(pos + l); pos += l; }
+          else if((f3 === 4 || f3 === 5) && w3 === 0) v = varint();
+          else if(f3 === 6 && w3 === 0){ const n = varint(); v = (n % 2) ? -(n + 1) / 2 : n / 2; }
+          else if(f3 === 2 && w3 === 5){ v = new DataView(b.buffer, b.byteOffset + pos, 4).getFloat32(0, true); pos += 4; }
+          else if(f3 === 3 && w3 === 1){ v = new DataView(b.buffer, b.byteOffset + pos, 8).getFloat64(0, true); pos += 8; }
+          else skip(w3);
+        }
+        vals.push(v);
+      }
+      else if(f2 === 5 && w2 === 0) extent = varint();
+      else if(f2 === 2 && w2 === 2){
+        const fend = varint() + pos; let tags = [], geom = [], type = 0;
+        while(pos < fend){
+          const t4 = varint(), f4 = Math.floor(t4 / 8), w4 = t4 & 7;
+          if(f4 === 2 && w4 === 2){ const e = varint() + pos; while(pos < e) tags.push(varint()); }
+          else if(f4 === 3 && w4 === 0) type = varint();
+          else if(f4 === 4 && w4 === 2){ const e = varint() + pos; while(pos < e) geom.push(varint()); }
+          else skip(w4);
+        }
+        feats.push({tags, geom, type});
+      }
+      else skip(w2);
+    }
+    if(name !== layer) continue;
+    feats.forEach(f=>{
+      if(f.type !== 1 || f.geom.length < 3) return;
+      const zz = n=> (n % 2) ? -(n + 1) / 2 : n / 2;
+      const props = {}; for(let i = 0; i + 1 < f.tags.length; i += 2) props[keys[f.tags[i]]] = vals[f.tags[i + 1]];
+      out.push({x: zz(f.geom[1]) / extent, y: zz(f.geom[2]) / extent, props});
+    });
+  }
+  return out;
+}
+async function fsGpxiPeakName(lat, lon){
+  const z = 14, n = Math.pow(2, z);
+  const fx = (lon + 180) / 360 * n, r = lat * Math.PI / 180, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
+  const tx = Math.floor(fx), ty = Math.floor(fy);
+  const xs = [tx, fx - tx < 0.5 ? tx - 1 : tx + 1], ys = [ty, fy - ty < 0.5 ? ty - 1 : ty + 1];
+  let best = null;
+  for(const x of xs) for(const y of ys){
+    const key = x + '/' + y;
+    let p = fsGpxiTileCache.get(key);
+    if(!p){ p = fetch(FSR_TILE_URL + z + '/' + key + '.pbf').then(r=> r.ok ? r.arrayBuffer() : null).then(buf=> buf ? fsVtPoints(buf, 'mountain_peak') : []).catch(()=> []); fsGpxiTileCache.set(key, p); }
+    (await p).forEach(f=>{
+      if(f.props.class === 'mountain_pass') return;
+      const plon = (x + f.x) / n * 360 - 180, plat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + f.y) / n))) * 180 / Math.PI;
+      const d = fsGeoDist(lat, lon, plat, plon);
+      if(d <= FS_GPXI_NEAR && (!best || d < best.d)) best = {d, lat: plat, lon: plon, name: String(f.props['name:latin'] || f.props.name || '').trim(), ele: Math.round(+f.props.ele) || 0};
+    });
+  }
+  return best && best.name ? best : null;
+}
+// SAC-Route am Gipfel (nur Skitour): Schwierigkeit, Zeit, Name der Route, Link
+async function fsGpxiSac(lat, lon, peak){
+  if(fsAppKey() !== 'firnspur' || navigator.onLine === false) return null;
+  const d = 0.004;
+  const res = await identifySkitourAt(null, {lat, lng: lon}, {extent: [lon - d, lat - d, lon + d, lat + d], size: [120, 120]}).catch(()=> null);
+  const list = (res || []).map(skitourAttrs).filter(a=> a.target || a.url);
+  if(!list.length) return null;
+  const nm = s=> fsSearchNorm(String(s || '').replace(/\s+CAS$/, ''));
+  const score = a=> (peak && nm(a.target) === nm(peak.name) ? 0 : 1000) + (peak && peak.ele && a.altitude ? Math.abs(+a.altitude - peak.ele) : 500);
+  return list.sort((a, b)=> score(a) - score(b))[0];
+}
+function fsGpxiOwnNear(lat, lon){
+  let best = null;
+  (state.tours || []).forEach(t=>{
+    if(!t || t.deletedAt) return;
+    const p = fsTourSummitPoint(t) || fsTourPlace(t);
+    if(!p) return;
+    const d = fsGeoDist(lat, lon, +p.lat, +p.lon);
+    if(d <= FS_GPXI_NEAR && (!best || d < best.d)) best = {d, t};
+  });
+  return best && best.t;
+}
+async function fsGpxImportFile(file){
+  const text = await file.text().catch(()=> '');
+  const g = fsGpxiParse(text);
+  if(g.pts.length < 2){ showToast('Keine Track-Punkte in dieser Datei gefunden.', true); return; }
+  const ov = fsSheet(`<button type="button" class="x-btn" data-close aria-label="Schliessen">×</button>
+    <h3 class="fs-season-h">GPX-Datei</h3><p class="fs-season-p">${esc(file.name)} wird ausgewertet …</p>`);
+  ov.classList.add('fs-gpxi-sheet');
+  const S = fsGpxiResample(g.pts);
+  const src = await fsGpxiHeights(S);
+  if(!ov.isConnected) return;
+  let peaks = [];
+  if(src && S.length > 4){
+    // Glätten (±75 m) gegen GPS-Rauschen
+    const hs = S.map((_, i)=>{ let a = 0, c = 0; for(let k = Math.max(0, i - 3); k <= Math.min(S.length - 1, i + 3); k++){ a += S[k].h; c++; } return a / c; });
+    peaks = fsGpxiPeaks(hs, FS_GPXI_PROM);
+    // derselbe Gipfel zweimal (hin und zurück): nur einmal
+    peaks = peaks.filter((p, k)=> !peaks.some((q, m)=> m !== k && fsGeoDist(S[p].lat, S[p].lon, S[q].lat, S[q].lon) < 150 && (hs[q] > hs[p] || (hs[q] === hs[p] && m < k))));
+    // Teile unter 1 km (kurzer Gegenanstieg am Ende o. Ä.) sind keine eigene Tour: deren Gipfel fällt weg
+    let bounds = [];
+    for(;;){
+      const cuts = [];
+      for(let k = 0; k + 1 < peaks.length; k++){ let lo = peaks[k]; for(let i = peaks[k]; i <= peaks[k + 1]; i++) if(hs[i] < hs[lo]) lo = i; cuts.push(lo); }
+      bounds = [0].concat(cuts, [S.length - 1]);
+      if(peaks.length < 2) break;
+      let w = -1;
+      peaks.forEach((p, k)=>{ const km = (S[bounds[k + 1]].d - S[bounds[k]].d) / 1000; if(km < 1 && (w < 0 || hs[p] < hs[peaks[w]])) w = k; });
+      if(w < 0) break;
+      peaks.splice(w, 1);
+    }
+    if(peaks.length > 1){
+      const parts = bounds.slice(0, -1).map((b0, k)=> S.slice(b0, bounds[k + 1] + 1));
+      return fsGpxiSheet(ov, file, g, S, parts);
+    }
+  }
+  // Ein Gipfel (oder keine Höhen): wie bisher im Tourformular, leere Felder vorbefüllt
+  closeTopOverlayLayer();
+  fsGpxiToForm(file, src ? S : null);
+}
+async function fsGpxiToForm(file, S){
+  if(typeof openAddTour !== 'function') return;
+  await new Promise(r=> setTimeout(r, 300)); // erst das Blatt zu Ende schliessen (Verlauf), sonst schliesst es das Formular gleich mit
+  openAddTour();
+  await new Promise(r=> setTimeout(r, 150));
+  const inp = document.getElementById('gpx-file-input');
+  if(!inp) return;
+  try{ const dt = new DataTransfer(); dt.items.add(file); inp.files = dt.files; inp.dispatchEvent(new Event('change')); }catch(e){ return; }
+  if(!S) return;
+  const st = fsGpxiStats(S);
+  const peak = await fsGpxiPeakName(st.top.lat, st.top.lon).catch(()=> null);
+  const sac = await fsGpxiSac(st.top.lat, st.top.lon, peak).catch(()=> null);
+  const form = inp.closest('form'); if(!form || !form.isConnected) return;
+  const fill = (n, v)=>{ const f = form.querySelector('[name="' + n + '"]'); if(f && !f.value && v){ f.value = v; f.classList.add('fs-filled'); setTimeout(()=> f.classList.remove('fs-filled'), 1600); } };
+  fill('name', peak ? peak.name : '');
+  fill('targetAltitude', String(peak && peak.ele || Math.round(st.top.h)));
+  fill('elevationGain', String(st.up));
+  fill('duration', sac && sac.time ? fsSacDuration(sac.time) : st.dur);
+  if(sac){ fill('difficulty', sac.difficulty); fill('routeName', sac.route); fill('tourLink', sac.url); }
+}
+async function fsGpxiSheet(ov, file, g, S, parts){
+  const css = getComputedStyle(document.documentElement);
+  const col = i=> css.getPropertyValue(FS_GPXI_COLORS[i % FS_GPXI_COLORS.length]).trim() || '#1E6AA0';
+  const items = parts.map(P=> ({P, st: fsGpxiStats(P)}));
+  await Promise.all(items.map(async it=>{
+    it.peak = await fsGpxiPeakName(it.st.top.lat, it.st.top.lon).catch(()=> null);
+    it.sac = await fsGpxiSac(it.st.top.lat, it.st.top.lon, it.peak).catch(()=> null);
+    it.own = fsGpxiOwnNear(it.st.top.lat, it.st.top.lon);
+    it.ele = it.peak && it.peak.ele || Math.round(it.st.top.h);
+    it.name = it.peak ? it.peak.name : (it.own ? it.own.name : 'Gipfel ' + it.ele);
+  }));
+  if(!ov.isConnected) return;
+  const whole = {P: S, st: fsGpxiStats(S)};
+  const top = items.reduce((a, b)=> b.ele > a.ele ? b : a);
+  Object.assign(whole, {ele: top.ele, name: items.map(it=> it.name).join(' + '), sac: top.sac, own: items.map(it=> it.own).find(Boolean) || null, peak: top.peak});
+  const N = items.length, word = ['', '', 'Zwei', 'Drei', 'Vier'][N] || String(N);
+  let mode = 'split';
+  const dest = new Map(items.concat([whole]).map(it=> [it, it.own ? it.own.id : 'new']));
+  // Karte: Teile farbig mit Nummer am Gipfel
+  const ml = fsHomeMap, markers = [];
+  const clearMap = ()=>{ try{ markers.forEach(m=> m.remove()); markers.length = 0; ['fs-gpxi-c', 'fs-gpxi-l'].forEach(id=>{ if(ml.getLayer(id)) ml.removeLayer(id); }); if(ml.getSource('fs-gpxi')) ml.removeSource('fs-gpxi'); }catch(e){} };
+  const drawMap = ()=>{
+    if(!ml) return;
+    clearMap();
+    const list = mode === 'split' ? items : [whole];
+    try{
+      ml.addSource('fs-gpxi', {type: 'geojson', data: {type: 'FeatureCollection', features: list.map((it, i)=> ({type: 'Feature', properties: {c: mode === 'split' ? col(i) : col(0)}, geometry: {type: 'LineString', coordinates: it.P.map(s=> [s.lon, s.lat])}}))}});
+      ml.addLayer({id: 'fs-gpxi-c', type: 'line', source: 'fs-gpxi', layout: {'line-join': 'round', 'line-cap': 'round'}, paint: {'line-color': '#fff', 'line-width': 8}});
+      ml.addLayer({id: 'fs-gpxi-l', type: 'line', source: 'fs-gpxi', layout: {'line-join': 'round', 'line-cap': 'round'}, paint: {'line-color': ['get', 'c'], 'line-width': 4.5}});
+      items.forEach((it, i)=>{ const el = document.createElement('div'); el.className = 'fs-gpxi-pin'; el.style.setProperty('--c', mode === 'split' ? col(i) : col(0)); el.textContent = String(i + 1); markers.push(new maplibregl.Marker({element: el}).setLngLat([it.st.top.lon, it.st.top.lat]).addTo(ml)); });
+    }catch(e){}
+    // Rand aus der tatsächlichen Lage von Karte und Blatt (die Karte reicht nicht immer bis zum unteren Rand)
+    requestAnimationFrame(()=>{ const inn = ov.querySelector('.in'), side = fsLandscape(), cr = ml.getCanvas().getBoundingClientRect(), ir = inn ? inn.getBoundingClientRect() : {top: innerHeight * 0.5, right: 400};
+      const bottom = Math.max(30, cr.bottom - ir.top + 24), left = side ? Math.max(40, ir.right - cr.left + 30) : 40;
+      const top = Math.max(16, Math.min(130, cr.height - bottom - 120)); // Suchleiste und Ebenen-Leiste oben
+      try{ fsmFit(ml, S.map(s=> [s.lat, s.lon]), {top, bottom, left, right: 64}, 15); }catch(e){} });
+  };
+  const card = (it, i, n)=>{
+    const facts = [it.ele + ' m', '↑ ' + fsRcFmtE(it.st.up) + ' Hm', it.st.km.toFixed(1) + ' km', (it.sac && it.sac.time ? fsSacDuration(it.sac.time) : it.st.dur) + ' h', it.sac && it.sac.difficulty].filter(Boolean).join(' · ');
+    const d = dest.get(it);
+    return `<div class="fs-gpxi-card" data-i="${i}">
+      <div class="fs-gpxi-h"><i class="fs-gpxi-n" style="--c:${n}">${mode === 'split' ? i + 1 : items.map((_, k)=> k + 1).join('+')}</i><input class="fs-gpxi-name" value="${esc(it.name)}" aria-label="Name der Tour"/></div>
+      <div class="fs-gpxi-facts">${esc(facts)}</div>
+      ${it.sac ? `<small class="fs-gpxi-src">Zeit und Schwierigkeit: SAC${it.sac.route ? ' «' + esc(it.sac.route) + '»' : ''}</small>` : `<small class="fs-gpxi-src">Zeit nach SAC-Formel${fsAppKey() === 'firnspur' ? ', nur Aufstieg' : ''}</small>`}
+      ${it.own ? `<div class="fs-gpxi-dest chips"><button type="button" class="chip ${d === 'new' ? 'on' : ''}" data-dest="new">Neue Tour</button><button type="button" class="chip ${d !== 'new' ? 'on' : ''}" data-dest="${esc(it.own.id)}">Zu «${esc(it.own.name)}» als Route</button></div>` : ''}
+    </div>`;
+  };
+  const draw = ()=>{
+    const list = mode === 'split' ? items : [whole];
+    const nNew = list.filter(it=> dest.get(it) === 'new').length, nAdd = list.length - nNew;
+    const lbl = [nNew ? (nNew === 1 ? '1 Tour' : nNew + ' Touren') + ' anlegen' : '', nAdd ? (nAdd === 1 ? '1 Route' : nAdd + ' Routen') + ' dazufügen' : ''].filter(Boolean).join(', ');
+    ov.querySelector('.in').innerHTML = `<button type="button" class="x-btn" data-close aria-label="Schliessen">×</button>
+      <h3 class="fs-season-h">${word} Gipfel erkannt</h3>
+      <p class="fs-season-p">${esc(file.name)} · ${whole.st.km.toFixed(1)} km · ↑ ${fsRcFmtE(whole.st.up)} Hm</p>
+      <div class="fs-camw-seg fs-gpxi-seg" role="tablist"><button type="button" data-mode="split" class="${mode === 'split' ? 'on' : ''}">${word} Touren</button><button type="button" data-mode="one" class="${mode === 'one' ? 'on' : ''}">Eine Tour</button></div>
+      <div class="fs-gpxi-list">${list.map((it, i)=> card(it, i, mode === 'split' ? col(i) : col(0))).join('')}</div>
+      <button type="button" class="btn primary fs-gpxi-save" data-save>${esc(lbl.charAt(0).toUpperCase() + lbl.slice(1))}</button>`;
+    drawMap();
+  };
+  ov.addEventListener('click', e=>{
+    const m = e.target.closest('[data-mode]');
+    if(m){ mode = m.getAttribute('data-mode'); draw(); return; }
+    const c = e.target.closest('[data-dest]');
+    if(c){ const i = +c.closest('[data-i]').getAttribute('data-i'); const it = (mode === 'split' ? items : [whole])[i]; dest.set(it, c.getAttribute('data-dest')); draw(); return; }
+    if(e.target.closest('[data-save]')) ensureName(()=> save());
+  });
+  ov.addEventListener('input', e=>{ const n = e.target.closest('.fs-gpxi-name'); if(n){ const i = +n.closest('[data-i]').getAttribute('data-i'); (mode === 'split' ? items : [whole])[i].name = n.value; } });
+  const mo = new MutationObserver(()=>{ if(!ov.isConnected){ mo.disconnect(); clearMap(); } });
+  mo.observe(document.body, {childList: true});
+  const save = async ()=>{
+    const list = mode === 'split' ? items : [whole];
+    if(list.some(it=> !String(it.name || '').trim())){ showToast('Bitte jeder Tour einen Namen geben.', true); return; }
+    const btn = ov.querySelector('[data-save]'); if(btn){ btn.disabled = true; btn.textContent = 'Wird gespeichert …'; }
+    const saveTour = fsFn('saveTourCloud');
+    let firstId = null, fails = 0;
+    for(const it of list){
+      const name = it.name.trim();
+      const pts = it.P.map(s=> ({lat: s.lat, lon: s.lon}));
+      const line = simplifyTrackForStorage(pts, 200).map(p=> [Math.round(p.lat * 1e6) / 1e6, Math.round(p.lon * 1e6) / 1e6]);
+      const d = dest.get(it);
+      if(d !== 'new'){
+        const t = state.tours.find(x=> x.id === d);
+        if(t){ const ok = await fsAttachPlanToTour(t, line, null, 'aufab', name); if(!ok) fails++; if(!firstId) firstId = t.id; }
+        continue;
+      }
+      const now = new Date().toISOString();
+      const t = {id: uid('t'), createdBy: state.myName, createdAt: now, owner: state.myName, conditions: null, status: 'idee', name, routeName: it.sac && it.sac.route || '',
+        targetAltitude: String(it.ele), elevationGain: String(it.st.up), elevationLoss: '', duration: it.sac && it.sac.time ? fsSacDuration(it.sac.time) : it.st.dur,
+        region: '', tourLink: it.sac && it.sac.url || '', trackSimplified: line, trackName: name, trackType: 'aufab', points: [], updatedAt: now, updatedBy: state.myName};
+      if(typeof DISC !== 'undefined' && DISC === 'hoch') t.tourCategory = 'hochtour'; else t.difficulty = it.sac && it.sac.difficulty || '';
+      if(it.peak) t.points = [{label: it.peak.name, lat: Math.round(it.peak.lat * 1e6) / 1e6, lon: Math.round(it.peak.lon * 1e6) / 1e6, category: 'gipfel'}];
+      state.tours.unshift(t);
+      const ok = saveTour ? await saveTour(t).catch(()=> false) : false;
+      if(!ok){ t._unsynced = true; fails++; }
+      fbSet(GPX_TRACKS_PATH + '/' + t.id, {gpx: buildGpxXml(it.P.map(s=> [Math.round(s.lat * 1e6) / 1e6, Math.round(s.lon * 1e6) / 1e6]), name), uploadedAt: now, fileName: file.name}).catch(()=>{});
+      if(!firstId) firstId = t.id;
+    }
+    ov._dirty = false;
+    closeTopOverlayLayer();
+    if(fails){ try{ markUnsaved(); }catch(e){} showToast('Auf dem Gerät gespeichert – wird übertragen, sobald es geht.', true); }
+    else showToast(list.length === 1 ? 'Gespeichert.' : list.length + ' Einträge gespeichert.');
+    try{ render(); }catch(e){}
+    if(firstId) setTimeout(()=>{ try{ navigateToModal({type: 'tour-detail', payload: firstId}); }catch(e){} }, 250);
+  };
+  draw();
+}
 /* ===== Tour teilen =====
    Knopf im Tourkopf: Blatt mit «Als Bild» (Karte mit Route und Kennzahlen, über das Teilen-Menü des Handys, für alle),
    «GPX-Datei» (alle Routen) und «Link» (öffnet die Tour direkt, nur mit Firnspur-Zugang: ?tour=<id>). */
