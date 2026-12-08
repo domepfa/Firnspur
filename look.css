@@ -3865,3 +3865,18 @@ html .tabs .fs-kind-chips .tab.active{ background:var(--accent-ink); border-colo
 html .tabs .fs-kind-chips .tab.active .fs-i{ color:#fff; }
 .fs-camw-inline{ padding:2px 0 16px; }
 .fs-camw-inline .fs-camw-sub{ margin:0 0 8px; }
+
+/* ===== GPX-Import-Assistent ===== */
+.fs-gpxi-seg{ margin:10px 0 12px; }
+.fs-gpxi-list{ display:flex; flex-direction:column; gap:10px; margin-bottom:14px; }
+.fs-gpxi-card{ background:var(--paper); border:1px solid var(--line); border-radius:16px; padding:12px; }
+.fs-gpxi-h{ display:flex; align-items:center; gap:10px; }
+.fs-gpxi-n, .fs-gpxi-pin{ flex:none; min-width:30px; height:30px; padding:0 6px; box-sizing:border-box; border-radius:15px; display:inline-flex; align-items:center; justify-content:center; background:var(--c); color:#fff; font:800 14px var(--font-ui); font-style:normal; border:2px solid #fff; box-shadow:0 1px 4px rgba(15,30,39,.25); }
+.fs-gpxi-name{ flex:1; min-width:0; height:44px; border:1px solid var(--line); border-radius:12px; padding:0 12px; font:400 21px var(--font-display); color:var(--ink); background:var(--cream); }
+.fs-gpxi-facts{ margin:8px 0 2px; font-weight:700; font-size:14px; color:var(--ink); }
+.fs-gpxi-src{ display:block; color:var(--ink-faint); font-size:12px; }
+.fs-gpxi-dest{ margin-top:10px; }
+.fs-gpxi-dest .chip.on{ background:var(--ice-deep); color:#fff; border-color:transparent; }
+.fs-gpxi-save{ width:100%; min-height:52px; }
+.fs-gpxi-sheet .in{ max-height:60vh; overflow-y:auto; }
+@media (min-width: 760px) and (orientation: landscape){ .fs-gpxi-sheet .in{ max-height:none; } }
