@@ -310,6 +310,10 @@ aus anderen Apps übernehmen.
   seiner Höhe, ohne Höhe nimmt Open-Meteo die Geländehöhe; Schnee/Regen getrennt), Nullgrad und Höhenwind einmal darunter.
   Letzter Stand auf dem Gerät (`fs-lage-last`, 30 Tage) wird ohne Netz gezeigt («Ohne Netz – Stand vom …»). Der alte Wetterblock darunter hat nur noch
   «MeteoSchweiz öffnen» und «Für unterwegs speichern» (`weatherSnapshot` im Termin, für alle und den Tourenzettel).
+- Umkehrzeit aus Tageslicht (`fsTurnCalc`/`fsTurnHtml`, eintägige Termine mit Tour): Start = erste Treffzeit, Aufstieg = Zeitbedarf (bei «4-5» der grössere Wert),
+  Abstieg eingetragen oder Skitour ⅓ (mind. 45 min) / zu Fuss 60 %; zurück 1 h vor Sonnenuntergang am Gipfel (`fsSunsetMin`, Schweizer Zeit, `FS_TURN_RESERVE`).
+  Kasten oben im Ablauf (Hinweis, wenn der Gipfel erst nach der Umkehrzeit erreicht wird, mit spätestem Start), leere Umkehrzeile im Ablauf zeigt «≈ …»;
+  Tourenzettel: in «Umkehrzeit & Entscheidungspunkte» (eingetragene Zeit bleibt, gerechnete als Vergleich).
 - Termin «Für unterwegs» (Knopf in der Termin-Ansicht, `fsAgendaOffline`): alle Touren des Termins wie «Für unterwegs» der Tour, dazu eigene GPX-Routen und
   Treffpunkte als Eintrag `ag_<Termin-Id>`; 10 Tage.
 - Treffpunkte im Termin: Liste `meets` [{id, time, place, who, lat, lon}] (Formular `fsMeetsFieldHtml`/`fsMeetsCollect`, je Treffpunkt Zeit, Ort, Wer,

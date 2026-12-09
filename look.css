@@ -3918,3 +3918,11 @@ html .tabs .fs-kind-chips .tab.active .fs-i{ color:#fff; }
 .fs-net-legend span{ display:inline-flex; align-items:center; gap:6px; }
 .fs-net-legend i{ display:inline-block; width:14px; height:10px; border-radius:3px; border:1px solid var(--line); }
 .fs-net-txt{ font-size:14.5px; line-height:1.45; margin:6px 0 4px; }
+
+/* Umkehrzeit aus Tageslicht (Termin, Ablauf) */
+.fs-turn{ margin:6px 0 12px; padding:10px 12px; border-radius:12px; background:var(--ice-light); border:1px solid var(--line); }
+.fs-turn-h{ display:flex; align-items:center; gap:8px; font-size:15.5px; color:var(--accent-ink); }
+.fs-turn-h svg{ width:20px; height:20px; flex:none; }
+.fs-turn-s{ font-size:13.5px; color:var(--ink); margin:3px 0 0 28px; }
+.fs-turn-w{ font-size:13.5px; font-weight:700; color:var(--signal-deep); margin:6px 0 0 28px; }
+.fs-turn small{ display:block; font-size:12px; color:var(--ink-soft); margin:4px 0 0 28px; }
