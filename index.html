@@ -2167,7 +2167,8 @@ function tourDetailHtmlSki(id){
       ${t.duration ? `<div class="detail-stat"><div class="num">${esc(t.duration)} h</div><div class="lbl">Zeitbedarf</div></div>` : fsTourTimeStatHtml(t)}
     </div>
     ${fsTourCamsHtml(t)}
-    ${tourGlanceHtml(t.crux, [
+    ${fsImportantHtml(t, fsAppKey() === 'firnspur' ? 'Abfahrt' : 'Abstieg')}
+    ${tourGlanceHtml('', [
       ['Gefahren', (t.gefahren||[]).join(', ')],
       ['Exposition', (t.exposition||[]).join(', ')],
       ['Gletscher', t.glacier==='ja' ? 'Ja' : ''],
@@ -2184,9 +2185,6 @@ function tourDetailHtmlSki(id){
     ${fsSuggestionsHtml(t)}
     ${fsTdBodyHtml(t.id, {
       beschreibung: `
-    ${t.special ? `<div class="detail-section"><h4>Spezielles</h4><p>${escL(t.special)}</p></div>` : ''}
-    ${t.ascent ? `<div class="detail-section"><h4>Aufstieg</h4><p>${escL(t.ascent)}</p></div>` : ''}
-    ${t.descent ? `<div class="detail-section"><h4>Abfahrt</h4><p>${escL(t.descent)}</p></div>` : ''}
 `,
       erfahrungen: fsTourErfSection(t),
       orte: `
@@ -2299,7 +2297,8 @@ function tourDetailHtmlWand(id){
       ${t.duration ? `<div class="detail-stat"><div class="num">${esc(t.duration)} h</div><div class="lbl">Zeitbedarf</div></div>` : fsTourTimeStatHtml(t)}
     </div>
     ${fsTourCamsHtml(t)}
-    ${tourGlanceHtml(t.crux, [
+    ${fsImportantHtml(t, 'Abstieg')}
+    ${tourGlanceHtml('', [
       ['Gefahren', (t.gefahren||[]).join(', ')],
       ['Tourenform', TOUR_SHAPES[t.tourShape] || ''],
       ['Mit Hund', DOG_LABELS[t.dog] || ''],
@@ -2314,9 +2313,6 @@ function tourDetailHtmlWand(id){
     ${fsSuggestionsHtml(t)}
     ${fsTdBodyHtml(t.id, {
       beschreibung: `
-    ${t.special ? `<div class="detail-section"><h4>Spezielles</h4><p>${escL(t.special)}</p></div>` : ''}
-    ${t.ascent ? `<div class="detail-section"><h4>Aufstieg</h4><p>${escL(t.ascent)}</p></div>` : ''}
-    ${t.descent ? `<div class="detail-section"><h4>Abstieg</h4><p>${escL(t.descent)}</p></div>` : ''}
 `,
       erfahrungen: fsTourErfSection(t),
       orte: `
@@ -7201,7 +7197,8 @@ function tourDetailHtml__fix(id){
     </div>
     ${summitChipsForCardHtml(t)}
     ${fsTourCamsHtml(t)}
-    ${tourGlanceHtml(t.crux, [
+    ${fsImportantHtml(t, isMsl ? '' : 'Abstieg')}
+    ${tourGlanceHtml('', [
       ['Gefahren', (t.gefahren||[]).join(', ')],
       ['Exposition', (t.exposition||[]).join(', ')],
       ['Gletscher', !isMsl ? [t.glacier==='ja' ? 'Ja' : '', t.crevasseRisk==='moeglich' ? 'Spaltenrisiko möglich' : t.crevasseRisk==='ausgepraegt' ? 'Spaltenrisiko ausgeprägt' : ''].filter(Boolean).join(' · ') : ''],
@@ -7216,9 +7213,6 @@ function tourDetailHtml__fix(id){
     ${fsSuggestionsHtml(t)}
     ${fsTdBodyHtml(t.id, {
       beschreibung: `
-    ${t.special ? `<div class="detail-section"><h4>Spezielles</h4><p>${escL(t.special)}</p></div>` : ''}
-    ${t.ascent ? `<div class="detail-section"><h4>Aufstieg</h4><p>${escL(t.ascent)}</p></div>` : ''}
-    ${!isMsl && t.descent ? `<div class="detail-section"><h4>Abstieg</h4><p>${escL(t.descent)}</p></div>` : ''}
 `,
       erfahrungen: fsTourErfSection(t),
       orte: `

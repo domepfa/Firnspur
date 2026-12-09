@@ -23353,7 +23353,8 @@ function fsTourFormSections(climb){
     {key:'zahlen', title:'Kennzahlen', sel:[n('targetAltitude'), n('elevationGain'), n('elevationLoss'), n('duration'), n('descentDuration'), n('distance'), '#pitchcount-field']},
     {key:'gelaende', title: climb ? 'Schwierigkeit & Material' : 'Gelände & Material', sel:['#hochtour-safety-fields', '#msl-safety-fields', n('glacier'), '.exposition-chip', '.gefahren-chip', '.material-chip', n('ropeType'), n('ropeLength'), n('quickdrawCount'), n('dog'), n('tourShape'), '.month-chip']},
     {key:'karte', title: climb ? 'Karte, Route & Topo' : 'Karte & Route', sel:['#fs-tracks-field', '#fs-rl-field', n('gpxLink'), n('points'), n('topoImages')]},
-    {key:'text', title:'Beschreibung', sel:[n('crux'), n('special'), n('ascent'), n('descent'), n('tourLink'), '.fs-more-links', '#descent-freetext-field']},
+    {key:'text', title:'Wichtig', sel:[n('crux'), n('special'), n('ascent'), n('descent'), '#descent-freetext-field']},
+    {key:'links', title:'Links', sel:[n('tourLink'), '.fs-more-links']},
     {key:'anreise', title:'Anreise', sel:['#approach-type-chips', '#stay-type-chips', n('approach')]},
     {key:'link', title:'Verknüpfungen & Rechte', sel:[n('hutId'), n('gebietId'), '#sektor-field', n('ownerOpen')]}
   ];
@@ -24905,6 +24906,22 @@ function fsTourMoreHtml(t, moreItems){
     ${hasOffline ? `<div class="fs-primary">${offlineSectionHtml(t.id)}</div>` : ''}
     <div class="fs-more-list">${items.join('')}</div>
   </div>`;
+}
+// "Wichtig": Schlüsselstelle, Spezielles, Aufstieg und Abfahrt/Abstieg in einem Kasten oben in der Tour.
+// Die Felder bleiben getrennt gespeichert; Aufstieg/Abstieg aufklappbar, leere Teile fallen weg.
+function fsImportantHtml(t, descentLabel){
+  if(!t) return '';
+  const row = (k, v, cls)=> `<div class="fs-imp-row${cls ? ' ' + cls : ''}"><span class="fs-imp-k">${k}</span><div class="fs-imp-v">${escL(v)}</div></div>`;
+  const fold = (k, v)=> `<div class="fs-imp-row"><details><summary><span class="fs-imp-k">${k}</span></summary><div class="fs-imp-v">${escL(v)}</div></details></div>`;
+  const has = v=> v && String(v).trim();
+  const parts = [
+    has(t.crux) ? row('Schlüsselstelle', t.crux, 'fs-imp-crux') : '',
+    has(t.special) ? row('Spezielles', t.special) : '',
+    has(t.ascent) ? fold('Aufstieg', t.ascent) : '',
+    descentLabel && has(t.descent) ? fold(descentLabel, t.descent) : ''
+  ].filter(Boolean);
+  if(!parts.length) return '';
+  return `<section class="fs-imp" aria-label="Wichtig"><div class="fs-imp-h">${fsIconHtml('alert')}Wichtig</div><div class="fs-imp-b">${parts.join('')}</div></section>`;
 }
 // "Auf einen Blick": Schlüsselstelle zuerst (das Wichtigste für die Entscheidung im Gelände),
 // dann die Fakten als ruhige Zeilen statt je eines eigenen Abschnitts. rows: [[Label, Text]].
