@@ -1012,6 +1012,23 @@ html.fs-on-tour .emergency-tab{ display:inline-flex !important; z-index:60; }
 /* Im Menü kein zusätzliches Schloss vor der Beschriftung, der Füllbalken reicht */
 .fs-more-item::before{ content:none !important; }
 
+/* Wichtig: Schlüsselstelle, Spezielles, Aufstieg, Abfahrt in einem Kasten */
+.fs-imp{ margin:10px 0 14px; border-radius:16px; background:var(--paper); border:1.5px solid var(--ice); overflow:hidden; }
+.fs-imp-h{ display:flex; align-items:center; gap:8px; padding:10px 14px; background:var(--ice-light); color:var(--accent-ink); font-weight:800; font-size:13px; letter-spacing:.06em; text-transform:uppercase; }
+.fs-imp-h svg{ width:20px; height:20px; }
+.fs-imp-b{ padding:4px 14px 2px; }
+.fs-imp-row{ padding:8px 0; border-bottom:1px solid var(--line); }
+.fs-imp-row:last-child{ border-bottom:0; }
+.fs-imp-k{ display:block; font-size:11.5px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft); margin-bottom:2px; }
+.fs-imp-v{ font-size:15px; line-height:1.45; color:var(--ink); white-space:normal; }
+.fs-imp-crux .fs-imp-v{ font-weight:700; }
+.fs-imp details summary{ list-style:none; display:flex; justify-content:space-between; align-items:center; min-height:44px; cursor:pointer; }
+.fs-imp details summary::-webkit-details-marker{ display:none; }
+.fs-imp details summary .fs-imp-k{ margin:0; }
+.fs-imp details summary::after{ content:'›'; font-size:22px; line-height:1; color:var(--ink-soft); transform:rotate(90deg); }
+.fs-imp details[open] summary::after{ transform:rotate(-90deg); }
+.fs-imp details .fs-imp-v{ padding-bottom:4px; }
+
 /* Auf einen Blick */
 .fs-glance .fs-crux{ font-size:14.5px; line-height:1.45; margin-bottom:10px; }
 .fs-glance .fs-crux strong{ display:block; font-size:12px; letter-spacing:.06em; text-transform:uppercase; margin-bottom:2px; }
