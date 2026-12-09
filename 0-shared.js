@@ -10919,7 +10919,7 @@ async function identifySkitourAt(map, latlng, view){
       geometry: latlng.lng + ',' + latlng.lat,
       geometryFormat: 'geojson',
       layers: 'all:ch.swisstopo-karto.skitouren',
-      tolerance: String(fsTapTolerancePx()),
+      tolerance: String(view && view.tol || fsTapTolerancePx()),
       mapExtent: (view ? view.extent : [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]).join(','),
       imageDisplay: size.x + ',' + size.y + ',96',
       sr: '4326',
@@ -14160,6 +14160,7 @@ function handleGpxFileUpload(fileInputEl, trackPathPrefix, tourIdHiddenId, simpl
 
       fsQueueFile(trackPathPrefix + '/' + trackId, { gpx: gpxText, uploadedAt: new Date().toISOString(), fileName: file.name });
       if(statusEl) statusEl.textContent = `✓ GPX übernommen: ${points.length} Punkte, für die Karte auf ${simplified.length} vereinfacht. Das Original wird beim Speichern abgelegt.` + (extra ? ` Die Datei hat ${extra + 1} getrennte Spuren – die weiteren sind als eigene Routen dazugekommen.` : routes.length > 1 ? ` Die Datei hat ${routes.length} getrennte Spuren – übernommen ist die erste.` : '');
+      if(simplifiedHiddenId === 'track-simplified-hidden') fsGpxiFillForm(fileInputEl.closest('form'), gpxText, statusEl).catch(()=>{});
     }catch(err){
       if(statusEl) statusEl.textContent = 'Fehler beim Verarbeiten der GPX-Datei: ' + (err && err.message ? err.message : err);
     }
@@ -27006,6 +27007,7 @@ async function fsGpxiHeights(S){
 // Gipfel entlang des Profils: Prominenz = Abstieg bis zur höheren Seite; endet die Spur oben, zählt nur der Aufstieg
 function fsGpxiPeaks(h, prom){
   const n = h.length, res = [];
+  res.prom = {};
   for(let i = 0; i < n; i++){
     if(!((i === 0 || h[i] > h[i - 1]) && (i === n - 1 || h[i] >= h[i + 1]))) continue;
     let lmin = h[i], j = i - 1; for(; j >= 0; j--){ if(h[j] > h[i]) break; if(h[j] < lmin) lmin = h[j]; }
@@ -27014,7 +27016,7 @@ function fsGpxiPeaks(h, prom){
     if(j < 0 && dl < prom) continue; // Spur beginnt oben (z. B. Bahn, Hütte): kein Gipfel
     if(k >= n && dr < prom) dr = Infinity; // Spur endet am Gipfel: zählt
     const p = Math.min(dl, dr);
-    if(isFinite(p) && p >= prom) res.push(i);
+    if(isFinite(p) && p >= prom){ res.push(i); res.prom[i] = p; }
   }
   return res;
 }
@@ -27086,7 +27088,7 @@ function fsVtPoints(buf, layer){
   }
   return out;
 }
-async function fsGpxiPeakName(lat, lon){
+async function fsGpxiPeakName(lat, lon, nearest){
   const z = 14, n = Math.pow(2, z);
   const fx = (lon + 180) / 360 * n, r = lat * Math.PI / 180, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
   const tx = Math.floor(fx), ty = Math.floor(fy);
@@ -27097,24 +27099,42 @@ async function fsGpxiPeakName(lat, lon){
     let p = fsGpxiTileCache.get(key);
     if(!p){ p = fetch(FSR_TILE_URL + z + '/' + key + '.pbf').then(r=> r.ok ? r.arrayBuffer() : null).then(buf=> buf ? fsVtPoints(buf, 'mountain_peak') : []).catch(()=> []); fsGpxiTileCache.set(key, p); }
     (await p).forEach(f=>{
-      if(f.props.class === 'mountain_pass') return;
+      // Pässe und Sättel nur, wenn kein Gipfel in der Nähe ist (saddle: Gipfel geht vor)
+      const saddle = f.props.class === 'mountain_pass' || f.props.class === 'saddle';
       const plon = (x + f.x) / n * 360 - 180, plat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + f.y) / n))) * 180 / Math.PI;
       const d = fsGeoDist(lat, lon, plat, plon);
-      if(d <= FS_GPXI_NEAR && (!best || d < best.d)) best = {d, lat: plat, lon: plon, name: String(f.props['name:latin'] || f.props.name || '').trim(), ele: Math.round(+f.props.ele) || 0};
+      const name = String(f.props['name:latin'] || f.props.name || '').trim();
+      if(!name || d > FS_GPXI_NEAR) return;
+      if(!best || (nearest ? d < best.d : (best.saddle && !saddle) || (best.saddle === saddle && d < best.d))) best = {d, lat: plat, lon: plon, name, ele: Math.round(+f.props.ele) || 0, saddle};
     });
   }
-  return best && best.name ? best : null;
+  return best;
 }
-// SAC-Route am Gipfel (nur Skitour): Schwierigkeit, Zeit, Name der Route, Link
-async function fsGpxiSac(lat, lon, peak){
+// SAC-Route am Gipfel (nur Skitour): Kandidaten bis ~300 m um den Gipfel; gewählt wird die Route, die am besten auf der eigenen
+// Spur liegt (Anteil ihrer Punkte bis 150 m neben der Spur), dazu Name bzw. Gipfelhöhe passend
+async function fsGpxiSac(lat, lon, peak, track, ele){
   if(fsAppKey() !== 'firnspur' || navigator.onLine === false) return null;
-  const d = 0.004;
-  const res = await identifySkitourAt(null, {lat, lng: lon}, {extent: [lon - d, lat - d, lon + d, lat + d], size: [120, 120]}).catch(()=> null);
-  const list = (res || []).map(skitourAttrs).filter(a=> a.target || a.url);
-  if(!list.length) return null;
-  const nm = s=> fsSearchNorm(String(s || '').replace(/\s+CAS$/, ''));
-  const score = a=> (peak && nm(a.target) === nm(peak.name) ? 0 : 1000) + (peak && peak.ele && a.altitude ? Math.abs(+a.altitude - peak.ele) : 500);
-  return list.sort((a, b)=> score(a) - score(b))[0];
+  const d = 0.006;
+  const res = await identifySkitourAt(null, {lat, lng: lon}, {extent: [lon - d, lat - d, lon + d, lat + d], size: [120, 120], tol: 30}).catch(()=> null);
+  const feats = (res || []).filter(f=>{ const a = skitourAttrs(f); return a.target || a.url; });
+  if(!feats.length) return null;
+  const nm = s=> fsSearchNorm(String(s || '').replace(/\s+(CAS|SAC)$/, ''));
+  const T = (track || []).filter((_, i)=> i % 2 === 0);
+  const overlap = f=>{
+    const g = f.geometry; if(!g || !T.length) return 0;
+    const lines = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
+    let pts = [].concat(...lines); if(!pts.length) return 0;
+    const st = Math.max(1, Math.floor(pts.length / 60)); pts = pts.filter((_, i)=> i % st === 0);
+    return pts.filter(c=> T.some(s=> fsGeoDist(c[1], c[0], s.lat, s.lon) <= 150)).length / pts.length;
+  };
+  let best = null;
+  feats.forEach(f=>{
+    const a = skitourAttrs(f), ov = overlap(f);
+    const nameOk = !!(peak && nm(a.target) === nm(peak.name)), altOk = !!(ele && a.altitude && Math.abs(+a.altitude - ele) <= 150);
+    const sc = ov * 2 + (nameOk ? 1 : 0) + (altOk ? 0.5 : 0);
+    if((ov >= 0.25 || nameOk || altOk) && (!best || sc > best.sc)) best = {sc, a};
+  });
+  return best && best.a;
 }
 function fsGpxiOwnNear(lat, lon){
   let best = null;
@@ -27142,8 +27162,23 @@ async function fsGpxImportFile(file){
     // Glätten (±75 m) gegen GPS-Rauschen
     const hs = S.map((_, i)=>{ let a = 0, c = 0; for(let k = Math.max(0, i - 3); k <= Math.min(S.length - 1, i + 3); k++){ a += S[k].h; c++; } return a / c; });
     peaks = fsGpxiPeaks(hs, FS_GPXI_PROM);
+    const prom = peaks.prom;
     // derselbe Gipfel zweimal (hin und zurück): nur einmal
     peaks = peaks.filter((p, k)=> !peaks.some((q, m)=> m !== k && fsGeoDist(S[p].lat, S[p].lon, S[q].lat, S[q].lon) < 150 && (hs[q] > hs[p] || (hs[q] === hs[p] && m < k))));
+    // Nur ein benannter Gipfel (swisstopo, kein Pass/Sattel) teilt die Spur; ohne Namen in der Nähe ein sehr deutlicher (≥ 200 m)
+    if(peaks.length > 1){
+      // nächster Name an der Stelle: Pass/Sattel = kein Gipfel; zweimal derselbe Gipfel = nur der höhere Punkt
+      const near = await Promise.all(peaks.map(p=> fsGpxiPeakName(S[p].lat, S[p].lon, true).catch(()=> undefined)));
+      if(!ov.isConnected) return;
+      const kept = peaks.filter((p, k)=>{
+        const x = near[k];
+        if(x === undefined) return true; // ohne Netz: nach Profil
+        if(!x) return prom[p] >= 200;
+        if(x.saddle) return false;
+        return !peaks.some((q, m)=> m !== k && near[m] && !near[m].saddle && near[m].name === x.name && (hs[q] > hs[p] || (hs[q] === hs[p] && m < k)));
+      });
+      if(kept.length) peaks = kept;
+    }
     // Teile unter 1 km (kurzer Gegenanstieg am Ende o. Ä.) sind keine eigene Tour: deren Gipfel fällt weg
     let bounds = [];
     for(;;){
@@ -27163,27 +27198,40 @@ async function fsGpxImportFile(file){
   }
   // Ein Gipfel (oder keine Höhen): wie bisher im Tourformular, leere Felder vorbefüllt
   closeTopOverlayLayer();
-  fsGpxiToForm(file, src ? S : null);
+  fsGpxiToForm(file);
 }
-async function fsGpxiToForm(file, S){
+async function fsGpxiToForm(file){
   if(typeof openAddTour !== 'function') return;
   await new Promise(r=> setTimeout(r, 300)); // erst das Blatt zu Ende schliessen (Verlauf), sonst schliesst es das Formular gleich mit
   openAddTour();
   await new Promise(r=> setTimeout(r, 150));
   const inp = document.getElementById('gpx-file-input');
   if(!inp) return;
-  try{ const dt = new DataTransfer(); dt.items.add(file); inp.files = dt.files; inp.dispatchEvent(new Event('change')); }catch(e){ return; }
-  if(!S) return;
+  try{ const dt = new DataTransfer(); dt.items.add(file); inp.files = dt.files; inp.dispatchEvent(new Event('change')); }catch(e){}
+}
+// Tourformular: nach dem Hochladen einer GPX-Datei leere Felder füllen (Name, Gipfelhöhe, Hm, Zeit; Skitour: SAC-Schwierigkeit, Route, Link)
+async function fsGpxiFillForm(form, gpxText, statusEl){
+  if(!form) return;
+  const g = fsGpxiParse(gpxText);
+  if(g.pts.length < 2) return;
+  const S = fsGpxiResample(g.pts);
+  if(!(await fsGpxiHeights(S)) || !form.isConnected) return;
   const st = fsGpxiStats(S);
   const peak = await fsGpxiPeakName(st.top.lat, st.top.lon).catch(()=> null);
-  const sac = await fsGpxiSac(st.top.lat, st.top.lon, peak).catch(()=> null);
-  const form = inp.closest('form'); if(!form || !form.isConnected) return;
-  const fill = (n, v)=>{ const f = form.querySelector('[name="' + n + '"]'); if(f && !f.value && v){ f.value = v; f.classList.add('fs-filled'); setTimeout(()=> f.classList.remove('fs-filled'), 1600); } };
-  fill('name', peak ? peak.name : '');
-  fill('targetAltitude', String(peak && peak.ele || Math.round(st.top.h)));
-  fill('elevationGain', String(st.up));
-  fill('duration', sac && sac.time ? fsSacDuration(sac.time) : st.dur);
-  if(sac){ fill('difficulty', sac.difficulty); fill('routeName', sac.route); fill('tourLink', sac.url); }
+  const sac = await fsGpxiSac(st.top.lat, st.top.lon, peak, S, peak && peak.ele || Math.round(st.top.h)).catch(()=> null);
+  if(!form.isConnected) return;
+  const done = [];
+  const fill = (n, v, label)=>{ const f = form.querySelector('[name="' + n + '"]'); if(!f || f.value || !v) return; f.value = v; if(f.value !== String(v)) return; done.push(label); f.classList.add('fs-filled'); setTimeout(()=> f.classList.remove('fs-filled'), 1600); };
+  const sacName = sac && String(sac.target || '').replace(/\s+CAS$/, '').trim();
+  fill('name', peak ? peak.name : sacName, 'Name');
+  fill('targetAltitude', String(peak && peak.ele || (sac && +sac.altitude) || Math.round(st.top.h)), 'Gipfelhöhe');
+  fill('elevationGain', String(st.up), 'Aufstieg');
+  fill('duration', sac && sac.time ? fsSacDuration(sac.time) : st.dur, 'Zeit');
+  if(sac){ fill('difficulty', sac.difficulty, 'Schwierigkeit'); fill('routeName', sac.route, 'Routenname'); fill('tourLink', sac.url, 'SAC-Link'); }
+  if(done.length){
+    if(typeof markModalDirty === 'function') markModalDirty();
+    if(statusEl && statusEl.isConnected) statusEl.textContent += ' Ausgefüllt: ' + done.join(', ') + (sac ? ' (SAC-Route' + (sac.route ? ' «' + sac.route + '»' : '') + ')' : '') + '.';
+  }
 }
 async function fsGpxiSheet(ov, file, g, S, parts){
   const css = getComputedStyle(document.documentElement);
@@ -27191,10 +27239,11 @@ async function fsGpxiSheet(ov, file, g, S, parts){
   const items = parts.map(P=> ({P, st: fsGpxiStats(P)}));
   await Promise.all(items.map(async it=>{
     it.peak = await fsGpxiPeakName(it.st.top.lat, it.st.top.lon).catch(()=> null);
-    it.sac = await fsGpxiSac(it.st.top.lat, it.st.top.lon, it.peak).catch(()=> null);
+    it.sac = await fsGpxiSac(it.st.top.lat, it.st.top.lon, it.peak, it.P, it.peak && it.peak.ele || Math.round(it.st.top.h)).catch(()=> null);
     it.own = fsGpxiOwnNear(it.st.top.lat, it.st.top.lon);
-    it.ele = it.peak && it.peak.ele || Math.round(it.st.top.h);
-    it.name = it.peak ? it.peak.name : (it.own ? it.own.name : 'Gipfel ' + it.ele);
+    const sacName = it.sac && String(it.sac.target || '').replace(/\s+CAS$/, '').trim();
+    it.ele = it.peak && it.peak.ele || (it.sac && +it.sac.altitude) || Math.round(it.st.top.h);
+    it.name = it.peak ? it.peak.name : sacName || (it.own ? it.own.name : 'Gipfel ' + it.ele);
   }));
   if(!ov.isConnected) return;
   const whole = {P: S, st: fsGpxiStats(S)};
