@@ -24988,7 +24988,11 @@ function fsTdBodyHtml(id, sections){
   const htmlOf = v=> (v && typeof v === 'object') ? v.html : v;
   // Routen-Check unter der Karte, sobald die Tour eine Linie hat
   const rcTour = (typeof state !== 'undefined' && Array.isArray(state.tours)) ? state.tours.find(x=> x.id === id) : null;
-  if(rcTour && typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + fsRouteCheckHtml(rcTour) + fsNetHtml(rcTour)});
+  if(rcTour && typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + fsRouteCheckHtml(rcTour)});
+  // Handyempfang nach Wetter und Lawinen (am Ende von «Wetter»), sonst nach dem Routen-Check
+  if(rcTour){ const nh = fsNetHtml(rcTour), b = sections.bedingungen, bh = b && typeof b === 'object' ? b.html : b;
+    if(nh){ if(bh && String(bh).trim()) sections = Object.assign({}, sections, {bedingungen: typeof b === 'object' ? Object.assign({}, b, {html: bh + nh}) : bh + nh});
+      else if(typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + nh}); } }
   const present = FS_TD_SECTIONS.filter(([k])=> htmlOf(sections[k]) && String(htmlOf(sections[k])).trim());
   // Leiste nur mit Abschnitten, die im Lesemodus sichtbar sind
   const shown = present.filter(([k])=> !(sections[k] && typeof sections[k] === 'object' && sections[k].editOnly));
