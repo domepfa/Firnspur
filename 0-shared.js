@@ -2184,6 +2184,16 @@ function fsHomeOwnRouteHit(map, pt){
   const hits = map.queryRenderedFeatures(box, {layers: ['fs-home-route-sel', 'fs-home-routes', 'fs-home-routes-dash'].filter(l=> map.getLayer(l))});
   return (hits.length && hits[0].properties && hits[0].properties.id) || '';
 }
+// Eine Tour ist offen und man tippt die Linie einer anderen eigenen Tour an: gleich diese Tour öffnen
+// (sonst würde nur die Linie markiert und unten bliebe die alte Tour stehen)
+function fsHomeOpenOther(id){
+  const m = typeof state !== 'undefined' && state.modal;
+  if(!m || m.type !== 'tour-detail' || String(m.payload) === String(id) || typeof openTourDetail !== 'function') return false;
+  if(!(state.tours || []).some(t=> t.id === id)) return false;
+  const c = fsHomeEl && fsHomeEl.querySelector('.fs-home-card'); if(c) c.hidden = true;
+  openTourDetail(id);
+  return true;
+}
 function fsHomeOwnRouteIds(map, pt){
   const r = 22, box = [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]];
   const hits = map.queryRenderedFeatures(box, {layers: ['fs-home-route-sel', 'fs-home-routes', 'fs-home-routes-dash'].filter(l=> map.getLayer(l))});
@@ -2242,11 +2252,12 @@ function fsHomeRoutesSync(){
         const box = document.createElement('div'); box.className = 'fs-own-pick';
         box.innerHTML = '<b>Deine Touren hier</b>' + ids.map(x=>{ const tt = (state.tours || []).find(q=> q.id === x); return tt ? `<button type="button" data-id="${esc(x)}">${esc(tt.name || 'Tour')}</button>` : ''; }).join('');
         const pop = fsmPopup(map, e.lngLat, box);
-        box.addEventListener('click', ev=>{ const b = ev.target.closest('button[data-id]'); if(!b) return; pop.remove(); const x = b.getAttribute('data-id'), q = fsHomePts && fsHomePts.points.find(p=> p.id === x); if(q) fsHomeCard(q); else openTourDetail(x); });
+        box.addEventListener('click', ev=>{ const b = ev.target.closest('button[data-id]'); if(!b) return; pop.remove(); const x = b.getAttribute('data-id'), q = fsHomePts && fsHomePts.points.find(p=> p.id === x); if(fsHomeOpenOther(x)) return; if(q) fsHomeCard(q); else openTourDetail(x); });
         return;
       }
       const pt = fsHomePts && fsHomePts.points.find(q=> q.id === id);
       if(e.originalEvent) e.originalEvent._fsmHandled = true;
+      if(fsHomeOpenOther(id)) return;
       if(pt) fsHomeCard(pt);
       else if(typeof openTourDetail === 'function') openTourDetail(id); // Hütten-/Gebiete-Ansicht: Tour direkt öffnen
     };
