@@ -157,10 +157,11 @@ aus anderen Apps übernehmen.
 - Tour teilen (`fsShareOpen`, Knopf im Tourkopf): «Als Bild teilen» (1080×1350, swisstopo-Karte mit Routen und Kennzahlen, `fsShareImage`),
   «GPX-Datei» (eine Spur je Route, `fsShareGpxXml`), «Link» `?tour=<id>` (öffnet die Tour nach dem Laden). Ohne Teilen-Menü wird heruntergeladen.
 - GPX-Import-Assistent («+» → GPX hochladen, `fsGpxImportPick`/`fsGpxImportFile`, nicht in Klettern): Höhenprofil (swisstopo, ohne Netz Höhen der Datei),
-  Gipfel entlang der Spur ab 80 m Prominenz (`fsGpxiPeaks`; Spur beginnt oben = kein Gipfel, endet oben = Gipfel; Teile unter 1 km fallen weg), Schnitt an der tiefsten Stelle
-  dazwischen. Ein Gipfel: Tourformular mit der Datei, leere Felder vorbefüllt (`fsGpxiToForm`). Mehrere: Blatt «Zwei Touren» (Vorgabe) / «Eine Tour» (`fsGpxiSheet`),
+  Gipfel entlang der Spur ab 80 m Prominenz (`fsGpxiPeaks`; Spur beginnt oben = kein Gipfel, endet oben = Gipfel; geteilt wird nur an benannten Gipfeln, nicht an
+  Pässen/Sätteln (Klasse `saddle`/`mountain_pass`), ohne Namen erst ab 200 m; derselbe Gipfel nur einmal; Teile unter 1 km fallen weg), Schnitt an der tiefsten Stelle
+  dazwischen. Ein Gipfel: Tourformular mit der Datei (`fsGpxiToForm`). GPX im Tourformular füllt leere Felder (`fsGpxiFillForm` aus `handleGpxFileUpload`, Hinweis «Ausgefüllt: …»). Mehrere: Blatt «Zwei Touren» (Vorgabe) / «Eine Tour» (`fsGpxiSheet`),
   Teile farbig mit Nummer auf der Karte; Name/Höhe aus swisstopo-Vektorkacheln (`mountain_peak`, `fsGpxiPeakName`, `fsVtPoints`), eigene Tour bis 300 m beim Gipfel
-  (`fsGpxiOwnNear`: «Zu … als Route», über `fsAttachPlanToTour`), Skitour: SAC-Route am Gipfel für Schwierigkeit/Zeit/Link (`fsGpxiSac`), sonst Hm aus dem Profil und
+  (`fsGpxiOwnNear`: «Zu … als Route», über `fsAttachPlanToTour`), Skitour: SAC-Route bis ~300 m um den Gipfel, gewählt nach Deckung mit der eigenen Spur (150 m), Name/Höhe, für Schwierigkeit/Zeit/Link und ersatzweise Name/Höhe (`fsGpxiSac`), sonst Hm aus dem Profil und
   SAC-Formel (`fsGpxiStats`). Erst «… anlegen» speichert (`saveTourCloud`, GPX je Teil unter `GPX_TRACKS_PATH`).
 - SAC-Routen sind oft mehrteilig (MultiLineString, Teile zeigen Richtung Gipfel): `fsMultiLineRoutes` macht daraus zusammenhängende
   Routen (von jedem Anfang bis zum Gipfel-Knoten, sonst gierig verkettet), `fsSacRoutes` setzt die Art (andere Abfahrt als Aufstieg:
