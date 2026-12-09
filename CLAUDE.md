@@ -151,6 +151,9 @@ aus anderen Apps übernehmen.
 - Hm und Zeit aus der geänderten Route (`fsRouteStatsCheck`, nach jedem Neuzeichnen der Routenliste): wird die Aufstiegsroute im Tourformular
   geändert, Hinweis unter der Routenliste (`#fs-routes-stats`) mit Hm (swisstopo-Profil) und Zeit (SAC-Formel, Skitour nur bis zum höchsten Punkt),
   «Übernehmen» füllt `elevationGain`/`duration`; nur bei deutlichem Unterschied, nie automatisch, beim Öffnen nichts.
+- «Mit SAC abgleichen» (Skitour, Knopf unter der Routenliste `#fs-sac-sync`, `fsSacSyncRun`): Aufstiegsroute → Gipfel (`fsGpxiPeakName`) und SAC-Route
+  (`fsGpxiSac` streng: nur bei Deckung mit der Linie oder gleichem Gipfelnamen), Liste «bisher → neu» mit Haken (leere Felder und Fachangaben vorgewählt,
+  Name nur wenn leer); «Übernehmen» füllt das Formular, gespeichert wird mit «Speichern».
 - Richtung der Routen im Tourformular (`fsRoutesDirCheck`, nach jedem Neuzeichnen der Routenliste): Aufstieg/Zustieg bergauf, Abfahrt/Abstieg bergab
   (Höhe Anfang/Ende `fsPointHeight`, gemerkt `fs-hpt`, mehr als 30 m falsch); verkehrt gezeichnete Route wird samt Abschnitten umgedreht (`fsRouteReverseInForm`)
   mit Hinweis; selbst wieder umgekehrt bleibt sie so (gleiche Linie wird nicht nochmals geprüft).

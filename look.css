@@ -3880,3 +3880,12 @@ html .tabs .fs-kind-chips .tab.active .fs-i{ color:#fff; }
 .fs-gpxi-save{ width:100%; min-height:52px; }
 .fs-gpxi-sheet .in{ max-height:60vh; overflow-y:auto; }
 @media (min-width: 760px) and (orientation: landscape){ .fs-gpxi-sheet .in{ max-height:none; } }
+
+/* ===== Tourformular: Mit SAC abgleichen ===== */
+.fs-sac-sync-btn{ width:100%; margin:6px 0 4px; }
+.fs-sacsync-rows{ display:flex; flex-direction:column; gap:6px; }
+.fs-sacsync .fs-sacsync-row, form .fs-sacsync .fs-sacsync-row{ display:flex !important; flex-direction:row; margin:0; text-transform:none; letter-spacing:normal; font-weight:500; color:var(--ink); align-items:center; gap:10px; min-height:44px; padding:4px 8px; border-radius:10px; background:var(--paper); cursor:pointer; }
+.fs-sacsync-row input{ margin:0; width:22px; height:22px; flex:none; accent-color:var(--ice-deep); }
+.fs-sacsync-row span{ display:flex; flex-direction:column; min-width:0; }
+.fs-sacsync-row b{ font-size:13.5px; font-weight:700; text-transform:none; letter-spacing:normal; }
+.fs-sacsync-row em{ font-style:normal; color:var(--ink-soft); font-size:13px; overflow-wrap:anywhere; }
