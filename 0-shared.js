@@ -4094,6 +4094,15 @@ function printTourenzettel(agendaId){
   const lastErf = tour ? (fsErfList(tour).find(e=> e.text && e.text.trim()) || null) : null;
   // Umkehrzeit und Entscheidungspunkte gehören hervorgehoben, nicht nur in den Ablauf
   const critical = (brief.ablauf || []).filter(r=> r.kind === 'umkehr' || r.kind === 'entscheid');
+  { const tc = fsTurnCalc(a);
+    if(tc){
+      const u = critical.find(r=> r.kind === 'umkehr');
+      const txt = 'gerechnet aus Tageslicht (Sonnenuntergang ' + fsTurnHm(tc.sunset) + ', 1 h Reserve)' + (tc.late ? '; Gipfel erst gegen ' + fsTurnHm(tc.top) + ', spätestens ' + fsTurnHm(tc.latestStart) + ' losgehen' : '');
+      if(u && !u.t){ critical[critical.indexOf(u)] = Object.assign({}, u, {t: fsTurnHm(tc.turn), label: (u.label ? u.label + ' – ' : '') + txt}); }
+      else if(!u) critical.unshift({kind: 'umkehr', t: fsTurnHm(tc.turn), label: txt});
+      else if(u.t !== fsTurnHm(tc.turn)) critical.push({kind: 'umkehr', t: fsTurnHm(tc.turn), label: 'Vergleich: ' + txt});
+    }
+  }
 
   // Koordinaten für den Notruf (WGS84 und Schweizer LV95)
   const coordPts = [];
@@ -26314,6 +26323,61 @@ function briefingSuggestedAblauf(a){
   rows.push({t: rt ? rt[1].replace('.',':') : '', label:'Zurück', kind:'ende'});
   return rows;
 }
+/* ===== Umkehrzeit aus Tageslicht =====
+   Start = erste Treffzeit, Aufstieg = Zeitbedarf der Tour (bei «4-5» der grössere Wert), Abstieg = eingetragen,
+   sonst Skitour ein Drittel (mind. 45 min), zu Fuss 60 % des Aufstiegs. Zurück spätestens 1 h vor Sonnenuntergang
+   am Gipfel (Sonnenstand auf dem Gerät, fsSunPos). Nur eintägige Termine mit verknüpfter Tour. */
+const FS_TURN_RESERVE = 60;
+function fsTurnDurH(s){
+  if(!s) return null;
+  const hm = String(s).match(/(\d+):(\d{2})/);
+  if(hm) return +hm[1] + hm[2] / 60;
+  const ns = String(s).match(/\d+(?:[.,]\d+)?/g);
+  return ns ? Math.max(...ns.map(x=> parseFloat(x.replace(',', '.')))) : null;
+}
+function fsTurnHm(min){ min = Math.round(min); const h = Math.floor(min / 60), m = ((min % 60) + 60) % 60; return h + ':' + String(m).padStart(2, '0'); }
+function fsSunsetMin(dateStr, lat, lon){
+  // Minuten nach Mitternacht Schweizer Zeit (MEZ/MESZ, unabhängig vom Gerät), Sonne 0.833° unter dem Horizont
+  const [y, mo, d] = dateStr.split('-').map(Number), noon = Date.UTC(y, mo - 1, d, 12);
+  let off = 60;
+  try{ const hz = +new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Zurich', hour: '2-digit', hourCycle: 'h23'}).format(new Date(noon)); off = (hz - 12) * 60; }catch(e){}
+  const base = new Date(Date.UTC(y, mo - 1, d) - off * 60000);
+  for(let m = 12 * 60; m < 23 * 60; m += 2){ if(fsSunPos(new Date(base.getTime() + m * 60000), lat, lon).el * 180 / Math.PI < -0.833) return m; }
+  return null;
+}
+function fsTurnCalc(a){
+  if(!a || !a.startDate || (a.days && a.days.length > 1)) return null;
+  const t = a.tourRef && typeof findAgendaLinkedTour === 'function' ? findAgendaLinkedTour(a.tourRef) : null;
+  if(!t) return null;
+  const up = fsTurnDurH(t.duration);
+  const p = fsTourSummitPoint(t) || fsTourPlace(t);
+  if(!up || !p) return null;
+  const ski = a.type === 'ski';
+  const down = fsTurnDurH(t.descentDuration) || (ski ? Math.max(0.75, up / 3) : up * 0.6);
+  const sunset = fsSunsetMin(String(a.startDate).slice(0, 10), +p.lat, +p.lon);
+  if(sunset == null) return null;
+  const mt = String((fsAgendaMeets(a)[0] || {}).time || '').match(/\b(\d{1,2})[:.](\d{2})\b/);
+  const start = mt ? +mt[1] * 60 + +mt[2] : null;
+  const back = sunset - FS_TURN_RESERVE, turn = back - down * 60;
+  const top = start != null ? start + up * 60 : null;
+  return {turn, sunset, back, start, up, down, top, late: top != null && top > turn, latestStart: turn - up * 60, ski};
+}
+function fsTurnText(c){
+  if(!c) return '';
+  return 'Umkehrzeit spätestens ' + fsTurnHm(c.turn) + ' · Sonnenuntergang ' + fsTurnHm(c.sunset);
+}
+function fsTurnHtml(a){
+  const c = fsTurnCalc(a);
+  if(!c) return '';
+  const set = ((briefingOf(a).ablauf || []).find(r=> r.kind === 'umkehr' && r.t) || {}).t;
+  const basis = [c.start != null ? 'Start ' + fsTurnHm(c.start) : '', 'Aufstieg ' + fsTurnHm(c.up * 60), (c.ski ? 'Abfahrt ' : 'Abstieg ') + fsTurnHm(c.down * 60), '1 h Reserve'].filter(Boolean).join(' · ');
+  return `<div class="fs-turn">
+    <div class="fs-turn-h">${fsIconHtml('clock')}<b>Umkehrzeit spätestens ${fsTurnHm(c.turn)}</b></div>
+    <div class="fs-turn-s">Sonnenuntergang ${fsTurnHm(c.sunset)} · zurück bis ${fsTurnHm(c.back)}${set ? ' · eingetragen: ' + esc(set) : ''}</div>
+    ${c.late ? `<div class="fs-turn-w">Gipfel erst gegen ${fsTurnHm(c.top)} – nach der Umkehrzeit. Spätestens ${fsTurnHm(c.latestStart)} losgehen.</div>` : ''}
+    <small>Gerechnet: ${esc(basis)}. Ohne Pausen.</small>
+  </div>`;
+}
 function briefingOf(a){ return (a && a.briefing) || {ablauf:[], planB:'', anforderungen:'', pack:[]}; }
 function briefingMyChecks(a){
   const key = sanitizeNameKey(state.myName||'');
@@ -26324,12 +26388,12 @@ function briefingMyChecks(a){
 function briefingTimelineHtml(a){
   const b = briefingOf(a);
   const rows = (b.ablauf && b.ablauf.length) ? b.ablauf : null;
-  if(!rows) return `<div class="bf-card"><h3 class="bf-h">Ablauf</h3>
+  if(!rows) return `<div class="bf-card"><h3 class="bf-h">Ablauf</h3>${fsTurnHtml(a)}
     <p class="bf-empty">Noch kein Ablauf festgelegt. Unter „Bearbeiten“ kannst du Zeiten, Entscheidungspunkte und die Umkehrzeit eintragen.</p></div>`;
-  return `<div class="bf-card"><h3 class="bf-h">Ablauf</h3>
+  return `<div class="bf-card"><h3 class="bf-h">Ablauf</h3>${fsTurnHtml(a)}
     <ol class="bf-tl">
       ${rows.map(r=>`<li class="bf-tl-row bf-k-${esc(r.kind||'punkt')}">
-        <span class="bf-tl-time">${esc(r.t||'')}</span>
+        <span class="bf-tl-time">${esc(r.t || (r.kind === 'umkehr' && fsTurnCalc(a) ? '≈ ' + fsTurnHm(fsTurnCalc(a).turn) : ''))}</span>
         <span class="bf-tl-dot" aria-hidden="true"></span>
         <span class="bf-tl-body">
           ${r.kind==='entscheid' ? `<span class="bf-tag bf-tag-entscheid">${fsIconHtml('alert')} Entscheidungspunkt</span>` : ''}
