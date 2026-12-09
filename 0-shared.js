@@ -11621,6 +11621,7 @@ function fsRoutesEditorHtml(t){
     <input type="file" id="alt-gpx-input" accept=".gpx,application/gpx+xml" hidden/>
     <div id="fs-routes-edit"></div>
     <div id="fs-routes-stats" hidden></div>
+    ${fsAppKey() === 'firnspur' ? `<button type="button" class="btn secondary fs-sac-sync-btn" id="fs-sac-sync" hidden>${fsIconHtml('refresh')}Mit SAC abgleichen</button><div id="fs-sac-sync-box" hidden></div>` : ''}
     <div class="hint">Jede Route kommt dazu, nichts wird überschrieben. Beim Zeichnen zuerst die Art wählen.</div>
     <input type="hidden" name="trackName" id="route-track-name" value="${esc(t.trackName||'')}"/>
     <input type="hidden" name="trackType" id="route-track-type" value="${esc(t.trackType||'')}"/>
@@ -11683,11 +11684,72 @@ async function fsRoutesDirCheck(){
    (`#fs-routes-stats`). Nie automatisch überschrieben; beim Öffnen des Formulars nichts. */
 let fsRouteStatsTimer = 0;
 function fsRouteStatsCheckSoon(){ clearTimeout(fsRouteStatsTimer); fsRouteStatsTimer = setTimeout(fsRouteStatsCheck, 700); }
+/* ===== Tourformular: «Mit SAC abgleichen» (Skitour) =====
+   Nimmt die Aufstiegsroute aus dem Formular, sucht wie der GPX-Import die passende SAC-Route am höchsten Punkt (`fsGpxiSac`)
+   und den Gipfel (`fsGpxiPeakName`), zeigt je Feld bisher → neu; angehakte Felder werden erst mit «Übernehmen» ins Formular geschrieben. */
+async function fsSacSyncRun(){
+  const btn = document.getElementById('fs-sac-sync'), box = document.getElementById('fs-sac-sync-box'), form = btn && btn.closest('form');
+  if(!btn || !box || !form) return;
+  const r = fsRouteStatsMain();
+  if(!r){ btn.hidden = true; return; }
+  if(navigator.onLine === false){ showToast('Ohne Netz geht der Abgleich nicht.', true); return; }
+  box.hidden = false; box.innerHTML = '<div class="fs-rstats"><div class="fs-rstats-t">SAC-Route wird gesucht …</div></div>';
+  const pts = r.coords.map(p=> Array.isArray(p) ? {lat: +p[0], lon: +p[1]} : {lat: +p.lat, lon: +(p.lon != null ? p.lon : p.lng)});
+  const S = fsGpxiResample(pts);
+  const ok = await fsGpxiHeights(S);
+  if(!box.isConnected) return;
+  if(!ok){ box.innerHTML = '<div class="fs-rstats"><div class="fs-rstats-t">Höhenprofil nicht verfügbar – später nochmals versuchen.</div></div>'; return; }
+  const st = fsGpxiStats(S);
+  const peak = await fsGpxiPeakName(st.top.lat, st.top.lon).catch(()=> null);
+  const sac = await fsGpxiSac(st.top.lat, st.top.lon, peak, S, peak && peak.ele || Math.round(st.top.h), true).catch(()=> null);
+  if(!box.isConnected) return;
+  if(!sac){ box.innerHTML = '<div class="fs-rstats"><div class="fs-rstats-t"><b>Keine passende SAC-Route gefunden.</b><small>Gesucht bis 300 m um den höchsten Punkt der Route.</small></div></div>'; return; }
+  const sacName = String(sac.target || '').replace(/\s+(CAS|SAC)$/, '').trim();
+  const cand = [
+    ['difficulty', 'Schwierigkeit', sac.difficulty],
+    ['targetAltitude', 'Gipfelhöhe', String(peak && !peak.saddle && peak.ele || +sac.altitude || '')],
+    ['duration', 'Zeit', fsSacDuration(sac.time)],
+    ['routeName', 'Routenname', sac.route],
+    ['tourLink', 'SAC-Link', sac.url],
+    ['name', 'Name', peak && !peak.saddle ? peak.name : sacName]
+  ];
+  const norm = v=> String(v || '').trim().replace(/['’\s]/g, '').toLowerCase();
+  const rows = cand.map(([n, label, v])=>{
+    const f = form.querySelector('[name="' + n + '"]');
+    if(!f || !v) return null;
+    if(f.tagName === 'SELECT' && ![...f.options].some(o=> o.value === v)) return null;
+    const cur = f.value || '';
+    if(norm(cur) === norm(v)) return null;
+    // vorgewählt: leere Felder und Fachangaben; der Name nur, wenn er leer ist
+    return {n, label, v, cur, on: !cur || n !== 'name'};
+  }).filter(Boolean);
+  const head = `<b>SAC: ${esc(sacName)}${sac.route ? ' – ' + esc(sac.route) : ''}</b><small>${[sac.difficulty, sac.altitude ? sac.altitude + ' m' : '', sac.time ? fsSacDuration(sac.time) + ' h' : ''].filter(Boolean).map(esc).join(' · ')}</small>`;
+  if(!rows.length){ box.innerHTML = `<div class="fs-rstats"><div class="fs-rstats-t">${head}<small>Alle Angaben stimmen schon mit der SAC-Route überein.</small></div></div>`; return; }
+  const short = v=> v.length > 34 ? v.slice(0, 32) + ' …' : v;
+  box.innerHTML = `<div class="fs-rstats fs-sacsync"><div class="fs-rstats-t">${head}</div>
+    <div class="fs-sacsync-rows">${rows.map((x, i)=> `<label class="fs-sacsync-row"><input type="checkbox" data-i="${i}" ${x.on ? 'checked' : ''}/><span><b>${esc(x.label)}</b><em>${x.cur ? esc(short(x.cur)) : '–'} → ${esc(short(x.v))}</em></span></label>`).join('')}</div>
+    <div class="fs-rstats-b"><button type="button" class="btn secondary" data-a="skip">Schliessen</button><button type="button" class="btn primary" data-a="ok">Übernehmen</button></div></div>`;
+  box.querySelector('[data-a="skip"]').onclick = ()=>{ box.hidden = true; box.innerHTML = ''; };
+  box.querySelector('[data-a="ok"]').onclick = ()=>{
+    const done = [];
+    box.querySelectorAll('input[data-i]:checked').forEach(c=>{
+      const x = rows[+c.getAttribute('data-i')], f = form.querySelector('[name="' + x.n + '"]');
+      if(!f) return;
+      f.value = x.v; f.dispatchEvent(new Event('change', {bubbles: true}));
+      f.classList.add('fs-filled'); setTimeout(()=> f.classList.remove('fs-filled'), 1600);
+      done.push(x.label);
+    });
+    box.hidden = true; box.innerHTML = '';
+    if(done.length){ if(typeof markModalDirty === 'function') markModalDirty(); showToast('Übernommen: ' + done.join(', ') + '. Wird mit «Speichern» gespeichert.'); }
+  };
+}
+document.addEventListener('click', e=>{ if(e.target.closest && e.target.closest('#fs-sac-sync')){ e.preventDefault(); e.stopPropagation(); fsSacSyncRun(); } }, true);
 function fsRouteStatsMain(){
   const rs = fsEdFormRoutes().filter(r=> r.coords && r.coords.length > 1);
   return rs.find(r=> r.type === 'aufstieg') || rs.find(r=> r.type === 'aufab') || rs.find(r=> r.type !== 'abfahrt' && r.type !== 'abstieg') || null;
 }
 async function fsRouteStatsCheck(){
+  const sb = document.getElementById('fs-sac-sync'); if(sb) sb.hidden = !fsRouteStatsMain();
   const el = document.getElementById('fs-routes-stats'), form = el && el.closest('form');
   const fUp = form && form.querySelector('[name="elevationGain"]'), fDur = form && form.querySelector('[name="duration"]');
   if(!el || !fUp || !fDur) return;
@@ -27112,7 +27174,7 @@ async function fsGpxiPeakName(lat, lon, nearest){
 }
 // SAC-Route am Gipfel (nur Skitour): Kandidaten bis ~300 m um den Gipfel; gewählt wird die Route, die am besten auf der eigenen
 // Spur liegt (Anteil ihrer Punkte bis 150 m neben der Spur), dazu Name bzw. Gipfelhöhe passend
-async function fsGpxiSac(lat, lon, peak, track, ele){
+async function fsGpxiSac(lat, lon, peak, track, ele, strict){
   if(fsAppKey() !== 'firnspur' || navigator.onLine === false) return null;
   const d = 0.006;
   const res = await identifySkitourAt(null, {lat, lng: lon}, {extent: [lon - d, lat - d, lon + d, lat + d], size: [120, 120], tol: 30}).catch(()=> null);
@@ -27132,7 +27194,7 @@ async function fsGpxiSac(lat, lon, peak, track, ele){
     const a = skitourAttrs(f), ov = overlap(f);
     const nameOk = !!(peak && nm(a.target) === nm(peak.name)), altOk = !!(ele && a.altitude && Math.abs(+a.altitude - ele) <= 150);
     const sc = ov * 2 + (nameOk ? 1 : 0) + (altOk ? 0.5 : 0);
-    if((ov >= 0.25 || nameOk || altOk) && (!best || sc > best.sc)) best = {sc, a};
+    if((ov >= 0.25 || nameOk || (altOk && !strict)) && (!best || sc > best.sc)) best = {sc, a};
   });
   return best && best.a;
 }
