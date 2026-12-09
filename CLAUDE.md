@@ -149,7 +149,7 @@ aus anderen Apps übernehmen.
   Linie antippen öffnet dort die Tour). Eigene Touren gehen beim Antippen vor (`fsHomeOwnRouteHit`, 22 px; SAC-/Info-Klicks warten), mehrere übereinander = kleine Auswahl
   (`fs-own-pick`); ist eine Tour offen, öffnet die Linie einer anderen Tour direkt diese (`fsHomeOpenOther`); SAC-Skitouren daneben blasser (`ov-skitouren` Deckkraft 0.55, entsättigt).
 - Handyempfang (BAKOM 4G, «erwartete Verfügbarkeit», Modell): Ebene `handy` (grün = alle 3 Anbieter, orange = weniger, frei = kein Netz; welcher Anbieter, ist nicht bekannt);
-  in der Tour unter dem Routen-Check `fsNetHtml` (Pixel der Kacheln alle 50 m entlang der ersten Route, Zoom 14, `fsNetCompute`; Balken, km je Stufe, Stücke ohne Netz mit Höhe;
+  in der Tour am Ende von «Wetter» (nach Wetter und Lawinen; ohne diesen Abschnitt unter dem Routen-Check) `fsNetHtml` (Pixel der Kacheln alle 50 m entlang der ersten Route, Zoom 14, `fsNetCompute`; Balken, km je Stufe, Stücke ohne Netz mit Höhe;
   Notruf 112 geht über jedes Netz), Ergebnis auf dem Gerät `fs-net`, auf dem Tourenzettel Zeile «Handyempfang» (`fsNetTourText`).
 - Kasten «Wichtig» oben in der Tour (`fsImportantHtml`, alle Disziplinen): Schlüsselstelle (fett), Spezielles, Aufstieg und Abfahrt/Abstieg (aufklappbar);
   Felder bleiben getrennt (`crux`, `special`, `ascent`, `descent`), im Formular Abschnitt «Wichtig», Links eigener Abschnitt.
