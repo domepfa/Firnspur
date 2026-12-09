@@ -4086,6 +4086,7 @@ function printTourenzettel(agendaId){
     if(tour.crux) factRows.push(['Schlüsselstelle', tour.crux]);
     if((tour.exposition||[]).length) factRows.push(['Exposition', tour.exposition.join(', ')]);
     if((tour.gefahren||[]).length) factRows.push(['Gefahren', tour.gefahren.join(', ')]);
+    { const nt = fsNetTourText(tour); if(nt) factRows.push(['Handyempfang', nt]); }
   }
   // Route im Wortlaut, Orte (z. B. Rückzug, Gefahr) mit Stand, und die neueste Erfahrung
   const routeRows = tour ? [['Aufstieg', tour.ascent], [a.type === 'ski' ? 'Abfahrt' : 'Abstieg', tour.descent], ['Spezielles', tour.special], ['Anfahrt', tour.approach]].filter(r=> r[1] && String(r[1]).trim()) : [];
@@ -8106,6 +8107,8 @@ const FSM_OVERLAYS = [
   {id:'slf', group:'gefahr', label:'Lawinengefahr (SLF)', short:'Lawinen (SLF)', icon:'avalanche', skitourOnly:true, geojson:true},
   {id:'sperrungen', group:'gefahr', label:'Wegsperrungen', short:'Sperrungen', icon:'barrier', tiles:['https://wms.geo.admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=ch.astra.wanderland-sperrungen_umleitungen&STYLES=&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}']},
   // ÖV-Haltestellen (BAV); antippen zeigt Name, Fahrplan und «als Ort übernehmen»
+  // Handyempfang laut BAKOM (4G, erwartete Verfügbarkeit): grün = alle 3 Anbieter, orange = weniger, frei = kein Netz
+  {id:'handy', group:'unterwegs', label:'Handyempfang (BAKOM)', short:'Handyempfang', icon:'phone', tiles:[FSM_WMTS('ch.bakom.mobilnetz-4g','png')], opacity:0.5, attribution:'BAKOM', legend:()=> fsNetLegendHtml()},
   {id:'oev', group:'unterwegs', label:'ÖV-Haltestellen', short:'ÖV', icon:'bus', tiles:[FSM_WMTS('ch.bav.haltestellen-oev','png')]},
   // Wildruhezonen und eidg. Wildschutzgebiete (BAFU); antippen zeigt Name und Bestimmungen
   {id:'wildschutz', group:'gefahr', label:'Wildschutz (Wildruhezonen)', short:'Wildruhezonen', icon:'shield', opacity:0.75, tiles:['https://wms.geo.admin.ch/?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=ch.bafu.wrz-wildruhezonen_portal,ch.bafu.bundesinventare-jagdbanngebiete&STYLES=,&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}']},
@@ -23892,6 +23895,130 @@ function fsRcCritLabels(res){
   return res.pts.map(p=> (crit.size && p.k >= 1 && p.ai != null && crit.has(FS_RC_ASP[p.ai]) && (p.ele == null || p.ele >= (b.minEle || 0))) ? 'kritische Exposition' : '');
 }
 function fsRcWithBulletin(){ return fsAppKey() !== 'wandern'; }
+/* ===== Handyempfang entlang der Route (BAKOM-Modell 4G) =====
+   Liest die BAKOM-Karte «4G – LTE» Pixel für Pixel entlang der ersten Route (alle 50 m, Zoom 14):
+   grün = alle 3 Anbieter, orange = weniger als 3 (Notruf 112 geht über jedes Netz), durchsichtig = laut Modell kein Netz.
+   Ergebnis je Linie auf dem Gerät (localStorage «fs-net», auch für den Tourenzettel). Keine Messung, ein Modell. */
+const FS_NET_Z = 14, FS_NET_STEP = 50;
+const fsNetCache = new Map(), fsNetRunning = new Set(), fsNetTiles = new Map();
+function fsNetLegendHtml(){
+  const sw = c=> `<i style="background:${c}; height:10px; border-radius:3px;"></i>`;
+  return `<div class="fsm-legend-row"><span>${sw('rgb(0,150,0)')}alle 3 Anbieter</span><span>${sw('rgb(255,186,0)')}weniger als 3</span><span>${sw('transparent; border:1px dashed var(--ink-soft)')}kein Netz</span></div>
+    <small>BAKOM, erwartete Verfügbarkeit 4G (Modell, keine Messung). Notruf 112 geht über jedes verfügbare Netz.</small>`;
+}
+function fsNetStore(){ try{ return fsNetStore._c || (fsNetStore._c = JSON.parse(localStorage.getItem('fs-net') || '{}') || {}); }catch(e){ return (fsNetStore._c = {}); } }
+function fsNetStoreSet(key, sum){
+  const all = fsNetStore(); all[key] = sum;
+  const ks = Object.keys(all); if(ks.length > 300) ks.slice(0, ks.length - 300).forEach(k=> delete all[k]);
+  try{ localStorage.setItem('fs-net', JSON.stringify(all)); }catch(e){}
+}
+async function fsNetTile(x, y){
+  const k = x + '/' + y;
+  if(!fsNetTiles.has(k)) fsNetTiles.set(k, (async ()=>{
+    const r = await fetch(FSM_WMTS('ch.bakom.mobilnetz-4g', 'png').replace('{z}', FS_NET_Z).replace('{x}', x).replace('{y}', y));
+    if(r.status === 404 || r.status === 204) return null; // leere Kachel = kein Netz
+    if(!r.ok) throw new Error('BAKOM ' + r.status);
+    const bmp = await createImageBitmap(await r.blob());
+    const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), {width: 256, height: 256});
+    const cx = cv.getContext('2d'); cx.drawImage(bmp, 0, 0, 256, 256);
+    return cx.getImageData(0, 0, 256, 256).data;
+  })());
+  return fsNetTiles.get(k);
+}
+// 2 = alle 3 Anbieter, 1 = weniger, 0 = kein Netz
+async function fsNetAt(lat, lon){
+  const n = Math.pow(2, FS_NET_Z), fx = (lon + 180) / 360 * n, la = lat * Math.PI / 180;
+  const fy = (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n;
+  const tx = Math.floor(fx), ty = Math.floor(fy), d = await fsNetTile(tx, ty);
+  if(!d) return 0;
+  const px = Math.min(255, Math.floor((fx - tx) * 256)), py = Math.min(255, Math.floor((fy - ty) * 256)), i = (py * 256 + px) * 4;
+  if(d[i + 3] < 60) return 0;
+  return d[i + 1] > d[i] ? 2 : 1;
+}
+async function fsNetCompute(c){
+  // Punkte alle 50 m
+  const pts = [{lat: c[0][0], lon: c[0][1], d: 0}];
+  let acc = 0, next = FS_NET_STEP;
+  for(let i = 1; i < c.length; i++){
+    const seg = fsRcHav(c[i - 1], c[i]);
+    while(seg > 0 && acc + seg >= next){ const f = (next - acc) / seg; pts.push({lat: c[i - 1][0] + (c[i][0] - c[i - 1][0]) * f, lon: c[i - 1][1] + (c[i][1] - c[i - 1][1]) * f, d: next}); next += FS_NET_STEP; }
+    acc += seg;
+  }
+  pts.push({lat: c[c.length - 1][0], lon: c[c.length - 1][1], d: acc});
+  for(const p of pts) p.v = await fsNetAt(p.lat, p.lon);
+  // Höhen der Stellen ohne Netz (swisstopo-Profil), nur wenn es solche gibt
+  if(pts.some(p=> p.v === 0)){
+    try{
+      const pr = await fsrElevation(c), prof = (pr && pr.profile) || [];
+      if(prof.length){ const tot = prof[prof.length - 1].distM || 1; pts.forEach(p=>{ const t = p.d / (acc || 1) * tot; let j = 0; while(j < prof.length - 1 && prof[j].distM < t) j++; p.ele = prof[j].eleM; }); }
+    }catch(e){}
+  }
+  // zusammenhängende Stücke je Stufe
+  const runs = [];
+  pts.forEach((p, i)=>{
+    const last = runs[runs.length - 1];
+    if(last && last.v === p.v){ last.to = p.d; last.pts.push(p); }
+    else runs.push({v: p.v, from: i ? (pts[i - 1].d + p.d) / 2 : 0, to: p.d, pts: [p]});
+  });
+  if(runs.length) runs[runs.length - 1].to = acc;
+  for(let i = 1; i < runs.length; i++) runs[i - 1].to = runs[i].from;
+  const len = v=> runs.filter(r=> r.v === v).reduce((s, r)=> s + (r.to - r.from), 0);
+  const none = runs.filter(r=> r.v === 0 && r.to - r.from >= 100).map(r=>{
+    const e = r.pts.map(p=> p.ele).filter(x=> isFinite(x));
+    return {from: Math.round(r.from), to: Math.round(r.to), lo: e.length ? Math.round(Math.min(...e)) : null, hi: e.length ? Math.round(Math.max(...e)) : null};
+  });
+  return {km: acc, full: len(2), part: len(1), none: len(0), noneRuns: none, bar: runs.map(r=> [r.v, Math.round(r.from), Math.round(r.to)])};
+}
+function fsNetKm(m){ return (m / 1000).toFixed(m < 10000 ? 1 : 0); }
+// Kurzfassung als Satz (Tour, Tourenzettel)
+function fsNetText(r){
+  if(!r || r.error) return '';
+  if(r.none < 100 && r.part < 100) return 'Netz aller Anbieter auf der ganzen Route.';
+  if(r.none < 100) return 'Überall Netz, auf ' + fsNetKm(r.part) + ' km nur teilweise (Notruf 112 meist möglich).';
+  const where = r.noneRuns.slice(0, 3).map(x=> 'km ' + fsNetKm(x.from) + '–' + fsNetKm(x.to) + (x.lo != null ? ' (' + (x.lo === x.hi ? x.lo : x.lo + '–' + x.hi) + ' m)' : '')).join(', ');
+  return 'Laut Modell kein Netz auf ca. ' + fsNetKm(r.none) + ' km' + (where ? ': ' + where : '') + '.';
+}
+function fsNetBodyHtml(r){
+  if(r.error) return `<p class="fs-rc-note">${esc(r.error)}</p>`;
+  const tot = r.km || 1;
+  const cls = ['none', 'part', 'full'], lbl = ['kein Netz', 'teilweise', 'alle Anbieter'];
+  const bar = `<div class="fs-net-bar" role="img" aria-label="${esc(fsNetText(r))}">${r.bar.map(([v, a, b])=> `<i class="fs-net-${cls[v]}" style="width:${Math.max(0.6, (b - a) / tot * 100).toFixed(2)}%"></i>`).join('')}</div>
+    <div class="fs-net-scale"><span>Start</span><span>${fsNetKm(r.km)} km</span></div>`;
+  const sums = [2, 1, 0].map(v=> ({v, m: [r.none, r.part, r.full][v]})).filter(x=> x.m >= 50)
+    .map(x=> `<span><i class="fs-net-${cls[x.v]}"></i>${lbl[x.v]} ${fsNetKm(x.m)} km</span>`).join('');
+  return `${bar}<div class="fs-net-legend">${sums}</div><p class="fs-net-txt">${esc(fsNetText(r))}</p>
+    <p class="fs-rc-note">BAKOM, erwartete Verfügbarkeit 4G (Modell, keine Messung). Notruf 112 geht über jedes verfügbare Netz, auch ohne Empfang des eigenen Anbieters.</p>`;
+}
+function fsNetHtml(t){
+  const c = fsRcLine(t);
+  if(!c) return '';
+  const key = 'n:' + fsRcKey(t, c), res = fsNetCache.get(key);
+  if(!res) setTimeout(()=> fsNetRun(key, c), 0);
+  return `<div class="fs-rc fs-net" data-net="${esc(key)}"><h4 class="fs-rc-title">${fsIconHtml('phone')}Handyempfang</h4><div class="fs-net-body">${res ? fsNetBodyHtml(res) : '<p class="fs-rc-note">Netzabdeckung entlang der Linie wird geladen …</p>'}</div></div>`;
+}
+async function fsNetRun(key, c){
+  if(fsNetCache.has(key) || fsNetRunning.has(key)) return;
+  if(navigator.onLine === false){ const s = fsNetStore()[key]; if(s) fsNetCache.set(key, s); else return; }
+  else{
+    fsNetRunning.add(key);
+    let res;
+    try{ res = await fsNetCompute(c); }catch(e){ res = {error: 'Netzabdeckung gerade nicht abrufbar.'}; }
+    fsNetRunning.delete(key);
+    if(res.error){ document.querySelectorAll('.fs-net[data-net="' + CSS.escape(key) + '"] .fs-net-body').forEach(el=> el.innerHTML = fsNetBodyHtml(res)); return; }
+    fsNetCache.set(key, res);
+    fsNetStoreSet(key, res);
+  }
+  const r = fsNetCache.get(key);
+  document.querySelectorAll('.fs-net[data-net="' + CSS.escape(key) + '"] .fs-net-body').forEach(el=> el.innerHTML = fsNetBodyHtml(r));
+}
+// Für den Tourenzettel: gespeicherte Kurzfassung der Tour (sonst im Hintergrund rechnen fürs nächste Mal)
+function fsNetTourText(t){
+  const c = t && fsRcLine(t);
+  if(!c) return '';
+  const key = 'n:' + fsRcKey(t, c), r = fsNetCache.get(key) || fsNetStore()[key];
+  if(!r){ setTimeout(()=> fsNetRun(key, c), 0); return ''; }
+  return fsNetText(r);
+}
 function fsRouteCheckHtml(t){
   const c = fsRcLine(t);
   if(!c) return '';
@@ -24852,7 +24979,7 @@ function fsTdBodyHtml(id, sections){
   const htmlOf = v=> (v && typeof v === 'object') ? v.html : v;
   // Routen-Check unter der Karte, sobald die Tour eine Linie hat
   const rcTour = (typeof state !== 'undefined' && Array.isArray(state.tours)) ? state.tours.find(x=> x.id === id) : null;
-  if(rcTour && typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + fsRouteCheckHtml(rcTour)});
+  if(rcTour && typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + fsRouteCheckHtml(rcTour) + fsNetHtml(rcTour)});
   const present = FS_TD_SECTIONS.filter(([k])=> htmlOf(sections[k]) && String(htmlOf(sections[k])).trim());
   // Leiste nur mit Abschnitten, die im Lesemodus sichtbar sind
   const shown = present.filter(([k])=> !(sections[k] && typeof sections[k] === 'object' && sections[k].editOnly));

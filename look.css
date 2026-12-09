@@ -3906,3 +3906,15 @@ html .tabs .fs-kind-chips .tab.active .fs-i{ color:#fff; }
 .fs-sacsync-row span{ display:flex; flex-direction:column; min-width:0; }
 .fs-sacsync-row b{ font-size:13.5px; font-weight:700; text-transform:none; letter-spacing:normal; }
 .fs-sacsync-row em{ font-style:normal; color:var(--ink-soft); font-size:13px; overflow-wrap:anywhere; }
+
+/* Handyempfang entlang der Route (BAKOM-Modell) */
+.fs-net-bar{ display:flex; height:14px; border-radius:7px; overflow:hidden; background:var(--line-soft); border:1px solid var(--line); margin:4px 0 2px; }
+.fs-net-bar i{ display:block; height:100%; }
+.fs-net-full{ background:var(--ok); }
+.fs-net-part{ background:var(--signal); }
+.fs-net-none{ background:repeating-linear-gradient(135deg, var(--paper) 0 4px, var(--line) 4px 7px); }
+.fs-net-scale{ display:flex; justify-content:space-between; font-size:11.5px; color:var(--ink-soft); }
+.fs-net-legend{ display:flex; flex-wrap:wrap; gap:4px 14px; font-size:13px; margin:8px 0 4px; }
+.fs-net-legend span{ display:inline-flex; align-items:center; gap:6px; }
+.fs-net-legend i{ display:inline-block; width:14px; height:10px; border-radius:3px; border:1px solid var(--line); }
+.fs-net-txt{ font-size:14.5px; line-height:1.45; margin:6px 0 4px; }
