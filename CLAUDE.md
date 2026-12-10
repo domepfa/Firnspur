@@ -104,8 +104,10 @@ aus anderen Apps übernehmen.
   Diagramm, Liste antippen = Stelle auf der Karte),
   3×3-Filter nach Munter (`FS_3X3`): im Bulletin der Tour Knopf «Check vor Ort» (Blatt mit vor Ort/Einzelhang, nichts gespeichert,
   `fs3x3Open`); im Termin Reiter «3×3» (nicht bei Wanderungen) mit allen drei Stufen, Haken für die Gruppe im Feld `check3x3` {id: Name, '' = abgehakt
-  entfernt}, Auto-Hinweise aus Bulletin/Reduktionsmethode (`fs3x3Auto`); auf dem Tourenzettel im Winter als Liste. «Sonne auf der Abfahrt» (Skitour, `fsFirnHtml`:
-  Sonnenstand + Schatten der Berge aus dem Höhenmodell), «Beste Zeit» (nur eingetragen: `bestMonths`, `fsTourSeasonText`; nicht mehr aus Begehungen geschätzt),
+  entfernt}, Auto-Hinweise aus Bulletin/Reduktionsmethode (`fs3x3Auto`); auf dem Tourenzettel im Winter als Liste. «Sonne und Firn auf der Abfahrt» (Skitour, `fsFirnHtml`:
+  Sonnenstand + Schatten der Berge aus dem Höhenmodell; Firn-Regel `fsFirnJudge` aus Open-Meteo stündlich auf der Höhe der Abfahrt oben/unten `fsFirnWx`:
+  Neuschnee ≥ 10 cm/48 h, Winterschnee ohne Auftauen in 3 Tagen, Nacht nicht kalt/klar = friert nicht; Fenster ab ~1.5 h nach erster Sonne am Hang, bis Schatten;
+  dazu «Nächste Tage»; auch in «Lage am Tourtag» (Skitour, bis 5 Tage, `fsLageFirnHtml`) und als Zeichen «Firn» in der Wetter-Ansicht der Liste, dort nur Wetter am Gipfel), «Beste Zeit» (nur eingetragen: `bestMonths`, `fsTourSeasonText`; nicht mehr aus Begehungen geschätzt),
   Zeit nach SAC-Formel für Touren ohne Zeitbedarf (`fsTourTimeEstimate`, Höhenmeter sonst aus dem Höhenmodell, `fs-time`).
   Wetter/Bedingungen/Bulletin gelten am Gipfel (`fsTourWxHtml`), auch für Touren nur mit Linie.
   Eigene Touren: Webcam-Streifen unter den Kennzahlen (`fsTourCamsHtml`, bis 6 Webcams entlang der ganzen Tour – gesucht um Gipfel und Start,
