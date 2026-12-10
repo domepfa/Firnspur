@@ -3932,3 +3932,4 @@ html .tabs .fs-kind-chips .tab.active .fs-i{ color:#fff; }
 .fs-firn-next > span:first-child{ font-weight:700; margin-right:6px; }
 .fs-firn-next .fs-firn-firn{ color:var(--ok); font-weight:700; }
 .fs-wxw-firn{ font-size:10px; font-weight:800; letter-spacing:.02em; color:var(--ok); border:1px solid currentColor; border-radius:6px; padding:0 4px; margin-top:2px; }
+.fs-bw-grid .c .w small, .fs-bw-grid .c .p small{ font-size:.78em; font-weight:600; opacity:.8; white-space:nowrap; }
