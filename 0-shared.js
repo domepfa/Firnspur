@@ -17025,14 +17025,14 @@ function fsBergwetterHtml(t){
     if(i == null) return '<div class="c">–</div>';
     const past = day === 0 && r.H.time[i] * 1000 < Date.now() - 90 * 60e3;
     const p3 = [0, 1, 2].reduce((s2, o)=> s2 + ((r.H.precipitation[i - o] || 0)), 0), s3 = [0, 1, 2].reduce((s2, o)=> s2 + (((r.H.snowfall || [])[i - o] || 0)), 0);
-    return `<div class="c${past ? ' past' : ''}">${fsIconHtml(fsWxCodeIcon(r.H.weather_code[i]))}<b>${Math.round(r.H.temperature_2m[i])}°</b><span class="w">${Math.round(r.H.wind_speed_10m[i] || 0)}</span>${anyPr ? `<span class="p">${s3 >= 0.5 ? Math.round(s3) + ' cm' : p3 >= 0.2 ? p3.toFixed(1) : ''}</span>` : ''}</div>`;
+    return `<div class="c${past ? ' past' : ''}">${fsIconHtml(fsWxCodeIcon(r.H.weather_code[i]))}<b>${Math.round(r.H.temperature_2m[i])}°</b><span class="w">${Math.round(r.H.wind_speed_10m[i] || 0)}<small> km/h</small></span>${anyPr ? `<span class="p">${s3 >= 0.5 ? Math.round(s3) + ' cm' : p3 >= 0.2 ? p3.toFixed(1) + '<small> mm</small>' : ''}</span>` : ''}</div>`;
   };
   const grid = `<div class="fs-bw-grid" style="--n:${FS_BW_HOURS.length}">
     <div class="h"></div>${FS_BW_HOURS.map(h=> `<div class="h">${h}</div>`).join('')}
     ${c.rows.map(r=> `<div class="lab">${esc(r.label)}<small>${r.ele != null ? Math.round(r.ele) + ' m' : ''}</small></div>${FS_BW_HOURS.map(h=> cell(r, h)).join('')}`).join('')}
   </div>`;
   return `<div class="detail-section fs-bw">${head}${tabs}${sum ? `<p class="fs-bw-sum">${sum}</p>` : ''}${grid}
-    <p class="wx-src">Uhrzeit oben · Temperatur · Wind in km/h${anyPr ? ' · Niederschlag in mm der letzten 3 h' : ''}. Open-Meteo (Modell MeteoSchweiz), gerechnet für die jeweilige Höhe – Modellwerte.</p></div>`;
+    <p class="wx-src">Uhrzeit oben · Temperatur · Wind${anyPr ? ' · Niederschlag der letzten 3 h' : ''}. Open-Meteo (Modell MeteoSchweiz), gerechnet für die jeweilige Höhe – Modellwerte.</p></div>`;
 }
 document.addEventListener('click', (e)=>{
   const b = e.target && e.target.closest && e.target.closest('[data-bw-day]');
