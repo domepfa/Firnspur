@@ -4660,6 +4660,11 @@ function fsLageLevelsHtml(lv, wx){
   const extra = wx && wx.status === 'ok' ? [wx.freezing ? 'Nullgrad ' + wx.freezing : '', wx.windHigh != null ? 'Wind auf ~3000 m ' + Math.round(wx.windHigh) + ' km/h' : ''].filter(Boolean).join(' · ') : '';
   return `<div class="fs-lage-lvs">${rows.join('')}</div>${extra ? `<p class="fs-lage-na">${esc(extra)}</p>` : ''}`;
 }
+function fsLageFirnHtml(v){
+  if(!v) return '';
+  const one = v.same || !v.top || !v.bot, a = v.top || v.bot, tx = x=> esc(x.t.replace(/^Firn /, ''));
+  return `<div class="fs-lage-row fs-lage-firn">${fsIconHtml('sun')}<div><b>Firn</b> ${one ? tx(a) : 'oben ' + tx(v.top)}${one ? '' : `<br><small>unten ${tx(v.bot)}</small>`}</div></div>`;
+}
 async function loadAgendaLage(agendaId){
   const a = state.agenda.find(x=> x.id === agendaId);
   const el = document.getElementById('agenda-lage-' + agendaId);
@@ -4683,7 +4688,11 @@ async function loadAgendaLage(agendaId){
       winter ? fsSlfForDate(it.lat, it.lon, it.date).catch(()=> null) : Promise.resolve(null)
     ]);
     const lv = await Promise.all(fsLageLevelPoints(it.t, {lat: it.lat, lon: it.lon}).map(async p=> Object.assign(p, {wx: await fsWxPointDay(p.lat, p.lon, it.date, p.elev)})));
-    return Object.assign({}, it, {wx, slf, lv});
+    // Firn (Skitour, bis 5 Tage voraus): Sonne auf der Abfahrt an diesem Tag + Firn-Regel
+    const off = Math.round((new Date(it.date + 'T12:00:00') - new Date(today + 'T12:00:00')) / 864e5);
+    let firn = null;
+    if(a.type === 'ski' && off >= 0 && off <= 5 && fsFirnLine(it.t)){ const fr = await fsFirnCompute(it.t, off).catch(()=> null); firn = fr && fsFirnVerdict(fr, it.date); }
+    return Object.assign({}, it, {wx, slf, lv, firn});
   }));
   if(el !== document.getElementById('agenda-lage-' + agendaId)) return;
   // Nichts geladen (Netz weg trotz «online»): letzten Stand zeigen
@@ -4722,7 +4731,7 @@ async function loadAgendaLage(agendaId){
     return `<div class="fs-lage-item">
       <div class="fs-lage-h"><b>${esc(r.t.name)}</b>${multiDay ? ' <small>' + esc(fmtWeekday(r.date)) + ', ' + esc(fmtDateShort(r.date)) + '</small>' : ''}</div>
       ${changes.length ? `<p class="fs-lage-chg">Geändert seit ${esc(new Date(prev.at).toLocaleString('de-CH', {weekday:'short', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}))}: ${changes.map(esc).join(' · ')}</p>` : ''}
-      ${lawHtml}${wxHtml}
+      ${lawHtml}${wxHtml}${fsLageFirnHtml(r.firn)}
     </div>`;
   });
   seenAll[agendaId] = now;
@@ -15649,13 +15658,15 @@ async function fsWxWallLoad(ov){
     const ps = tours.map(t=> fsTourPlace(t)), ele = tours.map(t=> fsWxWallEle(t));
     const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + ps.map(p=> (+p.lat).toFixed(4)).join(',') + '&longitude=' + ps.map(p=> (+p.lon).toFixed(4)).join(',')
       + (ele.every(e=> e) ? '&elevation=' + ele.map(e=> Math.round(e)).join(',') : '')
-      + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max&hourly=freezing_level_height&forecast_days=5&timezone=Europe%2FZurich';
+      + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max&hourly=freezing_level_height' + (fsAppKey() === 'firnspur' ? ',temperature_2m,cloud_cover,snowfall&past_days=3' : '') + '&forecast_days=5&timezone=Europe%2FZurich';
     const r = await fetch(url);
     if(!r.ok) throw new Error(r.status);
     let j = await r.json();
     if(!Array.isArray(j)) j = [j];
     const data = {};
-    tours.forEach((t, i)=>{ const d = j[i]; if(d && d.daily) data[t.id] = {d: d.daily, h: d.hourly, ele: ele[i]}; });
+    // past_days (für die Firn-Regel) gilt auch für die Tageswerte: die vergangenen Tage abschneiden
+    const cut = dd=>{ const k = dd.time.indexOf(fsToday()); if(k > 0) Object.keys(dd).forEach(n=>{ if(Array.isArray(dd[n])) dd[n] = dd[n].slice(k); }); return dd; };
+    tours.forEach((t, i)=>{ const d = j[i]; if(d && d.daily) data[t.id] = {d: cut(d.daily), h: d.hourly, ele: ele[i]}; });
     Object.assign(fsWxWall, {key, at: Date.now(), data, err: ''});
   }catch(e){ fsWxWall.err = navigator.onLine === false ? 'Offline – das Wetter braucht Internet.' : 'Wetter gerade nicht verfügbar.'; }
   finally{ fsWxWall.busy = false; }
@@ -15672,7 +15683,9 @@ function fsWxWallDay(t, i){
   const icon = code != null ? fsWxSym(code).icon : weatherCodeInfo(d.weather_code[i]).icon;
   let fz = null;
   if(w.h && w.h.time){ const k = w.h.time.indexOf(date + 'T12:00'); if(k >= 0) fz = w.h.freezing_level_height[k]; }
-  return {date, icon, tmax: d.temperature_2m_max[i], tmin: d.temperature_2m_min[i], pr: d.precipitation_sum[i] || 0, sn: d.snowfall_sum[i] || 0, wind: d.wind_speed_10m_max[i] || 0, fz,
+  // Firn am Gipfel (nur Wetter, ohne Sonne am Hang): nur «wahrscheinlich» wird gezeigt
+  const fj = fsAppKey() === 'firnspur' && w.h && w.h.temperature_2m ? fsFirnJudge(w.h, date, null) : null;
+  return {date, icon, firn: !!(fj && fj.k === 'firn'), tmax: d.temperature_2m_max[i], tmin: d.temperature_2m_min[i], pr: d.precipitation_sum[i] || 0, sn: d.snowfall_sum[i] || 0, wind: d.wind_speed_10m_max[i] || 0, fz,
     rank: (FS_WX_RANK[icon.replace(/^wx-(n-)?/, '')] ?? 5) * 10 + Math.min(20, (d.precipitation_sum[i] || 0) * 2) + Math.max(0, (d.wind_speed_10m_max[i] || 0) - 30) / 3};
 }
 function fsWxWallDraw(ov, tours){
@@ -15692,9 +15705,9 @@ function fsWxWallDraw(ov, tours){
     const fz = sd != null && ds[sd] && ds[sd].fz != null ? ds[sd] : ds.find(x=> x && x.fz != null);
     const foot = [w.ele ? 'Gipfel ' + fsRcFmtE(w.ele) + ' m' : '', wmax && wmax.wind >= 20 ? 'Wind ' + wd(wmax.date) + ' ' + r0(wmax.wind) + ' km/h' : '', fz ? 'Nullgrad ' + wd(fz.date) + ' ' + fsRcFmtE(Math.round(fz.fz / 100) * 100) + ' m' : ''].filter(Boolean).join(' · ');
     return `<div class="fs-wxw-card" data-tour="${esc(t.id)}"><div class="fs-wxw-h"><b>${esc(t.name || '')}</b>${t.difficulty ? `<em>${esc(t.difficulty)}</em>` : ''}${fsCardSlfHtml(t)}<button type="button" class="fs-camw-go" data-go="${esc(t.id)}">Zur Tour →</button></div>
-      <div class="fs-wxw-days">${ds.map((x, i)=> x ? `<div class="fs-wxw-d${sd === i ? ' on' : ''}"><span>${wd(x.date)}</span>${fsIconHtml(x.icon)}<b>${r0(x.tmax)}°</b><i>${r0(x.tmin)}°</i><em class="${x.sn >= 1 ? 'wx-p-snow' : 'wx-p-rain'}">${x.sn >= 1 ? fsIconHtml('snow') + r0(x.sn) + ' cm' : x.pr >= 0.5 ? fsIconHtml('drop') + x.pr.toFixed(x.pr < 10 ? 1 : 0) + ' mm' : ''}</em></div>` : '<div class="fs-wxw-d"></div>').join('')}</div>
+      <div class="fs-wxw-days">${ds.map((x, i)=> x ? `<div class="fs-wxw-d${sd === i ? ' on' : ''}"><span>${wd(x.date)}</span>${fsIconHtml(x.icon)}<b>${r0(x.tmax)}°</b><i>${r0(x.tmin)}°</i><em class="${x.sn >= 1 ? 'wx-p-snow' : 'wx-p-rain'}">${x.sn >= 1 ? fsIconHtml('snow') + r0(x.sn) + ' cm' : x.pr >= 0.5 ? fsIconHtml('drop') + x.pr.toFixed(x.pr < 10 ? 1 : 0) + ' mm' : ''}</em>${x.firn ? '<small class="fs-wxw-firn">Firn</small>' : ''}</div>` : '<div class="fs-wxw-d"></div>').join('')}</div>
       ${foot ? `<p class="fs-wxw-f">${esc(foot)}</p>` : ''}</div>`;
-  }).join('') + `<p class="fs-camw-more">Open-Meteo (Modelle MeteoSchweiz), gerechnet auf Gipfelhöhe; Symbole aus der nächsten MeteoSchweiz-Ortsprognose.</p>`;
+  }).join('') + `<p class="fs-camw-more">Open-Meteo (Modelle MeteoSchweiz), gerechnet auf Gipfelhöhe; Symbole aus der nächsten MeteoSchweiz-Ortsprognose.${fsAppKey() === 'firnspur' ? ' «Firn»: Faustregel aus Nacht, Neuschnee und Temperatur am Gipfel – Zeiten in der Tour.' : ''}</p>`;
 }
 document.addEventListener('click', (e)=>{ const b = e.target.closest && e.target.closest('.fs-home-cams'); if(b){ e.stopPropagation(); fsOpenCamWall(b.getAttribute('data-view') || 'cams'); } }, true);
 
@@ -16763,9 +16776,93 @@ async function fsFirnCompute(t, day){
       }
       if(p.tan > hor){ if(!first) first = p.t; last = p.t; }
     }
-    out.push({ele: Math.round(h0), first, last});
+    out.push({ele: Math.round(h0), first, last, lat: la, lon: lo});
   }
-  return {pts: out, own: L.own, day};
+  const r = {pts: out, own: L.own, day};
+  // Wetter auf der Höhe von oberem und unterem Teil der Abfahrt (für die Firn-Regel)
+  try{ const a = out[0], b = out[out.length - 1]; r.wx = await fsFirnWx([a, b]); }catch(e){}
+  return r;
+}
+/* Firn-Regel (Faustregel, keine Garantie): Open-Meteo stündlich auf der Höhe der Abfahrt (oben/unten).
+   Neuschnee ≥ 10 cm in 48 h = kein Firn; in den 3 Tagen davor nie über 0° = Winterschnee; Nacht davor nicht kalt
+   (Tiefstwert über −2°, bzw. über +1° bei klarem Himmel) = friert nicht durch; Beginn ~1.5 h nach der ersten Sonne
+   am Hang (wärmer früher, kälter später), Ende ~2 h danach oder wenn der Hang in den Schatten kommt. */
+const fsFirnWxCache = new Map();
+async function fsFirnWx(pts){
+  const key = pts.map(p=> p.lat.toFixed(3) + ',' + p.lon.toFixed(3) + ',' + Math.round(p.ele)).join(';');
+  const c = fsFirnWxCache.get(key);
+  if(c && Date.now() - c.at < 30 * 60e3) return c.d;
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + pts.map(p=> p.lat.toFixed(4)).join(',') + '&longitude=' + pts.map(p=> p.lon.toFixed(4)).join(',')
+    + '&elevation=' + pts.map(p=> Math.round(p.ele)).join(',') + '&hourly=temperature_2m,cloud_cover,snowfall&past_days=3&forecast_days=7&timezone=Europe%2FZurich';
+  let res = await fetch(url);
+  if(!res.ok){ await new Promise(ok=> setTimeout(ok, 1500)); res = await fetch(url); }
+  if(!res.ok) throw new Error(res.status);
+  let j = await res.json(); if(!Array.isArray(j)) j = [j];
+  const d = j.map(x=> x && x.hourly);
+  fsFirnWxCache.set(key, {at: Date.now(), d});
+  return d;
+}
+function fsFirnDayShift(date, n){ const d = new Date(date + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function fsFirnMin(d){ const s = d.toLocaleTimeString('de-CH', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Zurich'}).split(':'); return +s[0] * 60 + +s[1]; }
+// h: stündliche Werte, date 'YYYY-MM-DD', sun: {first, last} (Date) der Stelle, {first: null} = Schatten, null = unbekannt
+function fsFirnJudge(h, date, sun){
+  if(!h || !h.time || !h.temperature_2m) return null;
+  const at = (d, hr)=> h.time.indexOf(d + 'T' + String(hr).padStart(2, '0') + ':00');
+  const T = h.temperature_2m, C = h.cloud_cover || [], S = h.snowfall || [];
+  const vals = (arr, a, b)=> a < 0 || b < 0 ? [] : arr.slice(a, b + 1).filter(v=> v != null);
+  const avg = v=> v.length ? v.reduce((s, x)=> s + x, 0) / v.length : 0;
+  const dayT = vals(T, at(date, 8), at(date, 16));
+  if(!dayT.length) return null;
+  const snow = vals(S, at(fsFirnDayShift(date, -2), 10), at(date, 10)).reduce((s, x)=> s + x, 0);
+  if(snow >= 10) return {k: 'neu', s: 'Neuschnee', t: 'Neuschnee (' + Math.round(snow) + ' cm in 2 Tagen) – kein Firn'};
+  const tmax = Math.max(...dayT);
+  const m0 = at(fsFirnDayShift(date, -3), 0);
+  if(!vals(T, m0 < 0 ? 0 : m0, at(date, 16)).some(v=> v >= 0.5)) return {k: 'winter', s: 'Winterschnee', t: 'Winterschnee – zu kalt für Firn'};
+  const nT = vals(T, at(fsFirnDayShift(date, -1), 20), at(date, 6)), nC = vals(C, at(fsFirnDayShift(date, -1), 20), at(date, 6));
+  if(nT.length){
+    const tmin = Math.min(...nT), cl = avg(nC);
+    if(!(tmin <= -2 || (tmin <= 1 && cl < 40))) return {k: 'nass', s: 'friert nicht', t: 'Nacht ' + (cl >= 60 ? 'bewölkt' : 'mild') + ' – Schnee friert kaum durch, früh nass'};
+  }
+  if(sun && !sun.first) return {k: 'hart', s: 'Schatten', t: 'Im Schatten – bleibt meist hart'};
+  const cd = avg(vals(C, at(date, 8), at(date, 16)));
+  if(cd >= 80 && tmax < 2) return {k: 'hart', s: 'bedeckt', t: 'Bedeckt – Schnee wird kaum weich'};
+  if(tmax < -4) return {k: 'hart', s: 'hart', t: 'Zu kalt – bleibt hart'};
+  let from;
+  if(sun && sun.first){
+    const fm = fsFirnMin(sun.first), tf = T[at(date, Math.min(16, Math.max(8, Math.round(fm / 60))))];
+    from = fm + (tf >= 3 ? 60 : tf <= -3 ? 150 : 90) + (cd >= 60 ? 30 : 0);
+  }else{
+    let hr = 8; while(hr <= 15 && !(T[at(date, hr)] >= 0)) hr++;
+    from = (hr + 1) * 60;
+  }
+  let to = from + (tmax >= 8 ? 90 : 120);
+  if(sun && sun.last) to = Math.min(to, fsFirnMin(sun.last));
+  from = Math.round(from / 15) * 15; to = Math.round(to / 15) * 15;
+  if(to - from < 30) return {k: 'hart', s: 'kaum', t: 'Zu kurz an der Sonne – kaum Firn'};
+  return {k: 'firn', from, to, s: fsTurnHm(from) + '–' + fsTurnHm(to), t: 'Firn wahrscheinlich etwa ' + fsTurnHm(from) + '–' + fsTurnHm(to)};
+}
+// Sonnenzeiten eines Teils der Abfahrt (Median der ersten Sonne, früheste Rückkehr des Schattens)
+function fsFirnSun(list){
+  const lit = list.filter(p=> p.first);
+  if(!lit.length) return {first: null};
+  const f = lit.map(p=> p.first.getTime()).sort((a, b)=> a - b);
+  return {first: new Date(f[Math.floor(f.length / 2)]), last: new Date(Math.min(...lit.map(p=> p.last.getTime())))};
+}
+// Firn oben/unten für ein Rechenergebnis von fsFirnCompute; date = Tag der Sonnenzeiten oder ein Folgetag (Sonne fast gleich)
+function fsFirnVerdict(r, date){
+  if(!r || !r.wx) return null;
+  const third = Math.max(1, Math.round(r.pts.length / 3));
+  const shift = d=> d ? new Date(d.getTime() + Math.round((new Date(date + 'T12:00:00') - new Date(fsFirnDayShift(fsToday(), r.day) + 'T12:00:00')) / 864e5) * 864e5) : d;
+  const sun = list=>{ const s = fsFirnSun(list); return s.first ? {first: shift(s.first), last: shift(s.last)} : s; };
+  const top = fsFirnJudge(r.wx[0], date, sun(r.pts.slice(0, third))), bot = fsFirnJudge(r.wx[1] || r.wx[0], date, sun(r.pts.slice(-third)));
+  if(!top && !bot) return null;
+  return {top, bot, same: top && bot && top.t === bot.t};
+}
+function fsFirnVerdictRows(v, r){
+  if(!v) return '';
+  if(v.same || !v.bot || !v.top) return `<div class="fs-cond-row fs-firn-v fs-firn-${(v.top || v.bot).k}"><span>Firn</span><b>${esc((v.top || v.bot).t)}</b></div>`;
+  return `<div class="fs-cond-row fs-firn-v fs-firn-${v.top.k}"><span>Firn oben (${fsRcFmtE(r.pts[0].ele)} m)</span><b>${esc(v.top.t)}</b></div>
+    <div class="fs-cond-row fs-firn-v fs-firn-${v.bot.k}"><span>Firn unten (${fsRcFmtE(r.pts[r.pts.length - 1].ele)} m)</span><b>${esc(v.bot.t)}</b></div>`;
 }
 function fsFirnHtml(t){
   if(!t || fsAppKey() !== 'firnspur' || !fsFirnLine(t)) return '';
@@ -16795,8 +16892,13 @@ function fsFirnHtml(t){
     <div class="fs-cond-row"><span>Unten (${fsRcFmtE(bot[bot.length - 1].ele)} m)</span><b>${part(bot)}</b></div>
     ${full ? `<div class="fs-cond-row"><span>Ganze Abfahrt besonnt</span><b>ab ${fmt(full)}</b></div>` : ''}
     ${lastSun ? `<div class="fs-cond-row"><span>Erste Stellen wieder im Schatten</span><b>ab ${fmt(lastSun)}</b></div>` : ''}`;
-  return `<div class="detail-section fs-cond fs-firn"><h4>Sonne auf der Abfahrt · ${r.day ? 'morgen' : 'heute'}</h4>${rows}
-    <p class="wx-src">${r.own ? 'Abfahrtsroute' : 'Ab dem höchsten Punkt der Route hinunter'}, Schatten der Berge aus dem Höhenmodell (etwa 25 m), ohne Wolken. Faustregel: Firn wird meist ein bis zwei Stunden nach der ersten Sonne weich, nach klarer Nacht.</p></div>`;
+  // Firn: dieser Tag und die nächsten Tage (Sonnenzeiten ändern sich kaum)
+  const date0 = fsFirnDayShift(fsToday(), r.day), v0 = fsFirnVerdict(r, date0);
+  const next = v0 ? [1, 2, 3].map(n=>{ const d = fsFirnDayShift(date0, n), v = fsFirnVerdict(r, d), x = v && (v.top && v.top.k === 'firn' ? v.top : v.bot && v.bot.k === 'firn' ? v.bot : v.top || v.bot);
+    return x ? `<span class="fs-firn-${x.k}">${esc(new Date(d + 'T12:00:00').toLocaleDateString('de-CH', {weekday: 'short'}).replace('.', ''))} ${x.k === 'firn' ? 'Firn ' : ''}${esc(x.s)}</span>` : ''; }).filter(Boolean) : [];
+  return `<div class="detail-section fs-cond fs-firn"><h4>Sonne und Firn auf der Abfahrt · ${r.day ? 'morgen' : 'heute'}</h4>${rows}${fsFirnVerdictRows(v0, r)}
+    ${next.length ? `<p class="fs-firn-next"><span>Nächste Tage</span>${next.join(' · ')}</p>` : ''}
+    <p class="wx-src">${r.own ? 'Abfahrtsroute' : 'Ab dem höchsten Punkt der Route hinunter'}, Schatten der Berge aus dem Höhenmodell (etwa 25 m), ohne Wolken.${v0 ? ' Firn: Faustregel aus Neuschnee, Kälte der Nacht, Bewölkung und erster Sonne am Hang (Open-Meteo auf der Höhe der Abfahrt) – vor Ort prüfen.' : ' Faustregel: Firn wird meist ein bis zwei Stunden nach der ersten Sonne weich, nach klarer Nacht.'}</p></div>`;
 }
 // Wetter, Bedingungen, Bulletin einer Tour: am Gipfel (Gipfelpunkt, sonst höchster Punkt der Linie), sonst am ersten Punkt.
 // Auch für Touren nur mit Linie (bisher fehlte dort der ganze Abschnitt).
