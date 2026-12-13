@@ -842,9 +842,14 @@ function restoreFromTrash(id, activeList, trashedList, saveFn){
 }
 // Endgültig löschen -- auf Wunsch aus dem Papierkorb heraus, oder automatisch nach Ablauf der
 // Aufbewahrungsfrist (siehe purgeExpiredTrash).
+// Endgültig gelöschte bzw. «Nicht wiederherstellen» (Gerät): die Rettung bietet sie nicht mehr an,
+// auch wenn eine alte Kopie (z. B. der früheren Beta) sie noch enthält
+function fsGoneSet(){ try{ return new Set(JSON.parse(localStorage.getItem('fs-gone') || '[]')); }catch(e){ return new Set(); } }
+function fsGoneAdd(ids){ const g = fsGoneSet(); ids.forEach(id=> id && g.add(id)); try{ localStorage.setItem('fs-gone', JSON.stringify([...g].slice(-1000))); }catch(e){} }
 function purgeFromTrash(id, trashedList, path){
   const idx = trashedList.findIndex(x=>x.id===id);
   if(idx<0) return;
+  fsGoneAdd([id]);
   trashedList.splice(idx, 1);
   fbDelete(path+'/'+id).catch(()=>{});
 }
@@ -915,6 +920,7 @@ function fsRescueCollect(appKey, cacheKeys){
   const storeKey = 'fs-rescue-' + appKey;
   let store = {};
   try{ store = JSON.parse(localStorage.getItem(storeKey) || '{}') || {}; }catch(e){ store = {}; }
+  const gone = fsGoneSet();
   Object.keys(FS_RESCUE_COLLS).forEach(coll=>{
     if(!Array.isArray(state[coll]) || !fsFn(FS_RESCUE_COLLS[coll][1])) return;
     const have = new Set([...(state[coll] || []), ...(state['trashed' + fsRescueCap(coll)] || [])].map(x=> x && x.id));
@@ -924,12 +930,12 @@ function fsRescueCollect(appKey, cacheKeys){
       try{ c = JSON.parse(localStorage.getItem(k) || 'null'); }catch(e){ c = null; }
       if(!c) return;
       [...(c[coll] || []), ...(c['trashed' + fsRescueCap(coll)] || [])].forEach(x=>{
-        if(!x || typeof x.id !== 'string' || !fbPathOk('x/' + x.id) || have.has(x.id) || isTrashExpired(x)) return;
+        if(!x || typeof x.id !== 'string' || !fbPathOk('x/' + x.id) || have.has(x.id) || gone.has(x.id) || isTrashExpired(x)) return;
         const prev = found.get(x.id);
         if(!prev || (x.updatedAt || x.createdAt || '') > (prev.updatedAt || prev.createdAt || '')) found.set(x.id, x);
       });
     });
-    const left = [...found.values()].filter(x=> !have.has(x.id));
+    const left = [...found.values()].filter(x=> !have.has(x.id) && !gone.has(x.id));
     if(left.length) store[coll] = left; else delete store[coll];
   });
   try{ if(Object.keys(store).length) localStorage.setItem(storeKey, JSON.stringify(store)); else localStorage.removeItem(storeKey); }catch(e){}
@@ -1291,12 +1297,20 @@ function fsRescueOffer(appKey){
     <div class="fs-rescue-list">${colls.map(c=> `<div><b>${esc(FS_RESCUE_COLLS[c][0])} (${store[c].length})</b><br/>${store[c].map(x=> esc(x.name || x.id) + (x.deletedAt ? ' <span class="fs-rescue-muted">(Papierkorb)</span>' : '')).join(' · ')}</div>`).join('')}</div>
     <div class="fs-rescue-actions">
       <button type="button" class="btn" data-r="go">Alle wiederherstellen</button>
+      <button type="button" class="btn secondary" data-r="no">Nicht wiederherstellen</button>
       <button type="button" class="btn secondary" data-r="later">Später</button>
     </div>
-    <p class="fs-rescue-muted">«Später» behält die Kopie auf diesem Gerät; die Frage kommt beim nächsten Öffnen wieder.</p>
+    <p class="fs-rescue-muted">Absichtlich gelöscht? Dann «Nicht wiederherstellen» – danach wird nicht mehr gefragt. «Später» fragt beim nächsten Öffnen wieder.</p>
   </div>`;
   document.body.appendChild(box);
   box.querySelector('[data-r="later"]').onclick = ()=> box.remove();
+  box.querySelector('[data-r="no"]').onclick = ()=>{
+    if(!confirm('Diese Einträge nicht wiederherstellen? Die Frage kommt auf diesem Gerät nicht mehr.')) return;
+    fsGoneAdd(colls.reduce((a, c)=> a.concat(store[c].map(x=> x && x.id)), []));
+    try{ localStorage.removeItem('fs-rescue-' + appKey); }catch(e){}
+    box.remove();
+    showToast('Nicht wiederhergestellt – wird nicht mehr angeboten.');
+  };
   box.querySelector('[data-r="go"]').onclick = async ()=>{
     const btn = box.querySelector('[data-r="go"]');
     btn.disabled = true; btn.textContent = 'Wird wiederhergestellt …';
