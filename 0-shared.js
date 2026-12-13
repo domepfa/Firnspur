@@ -1783,6 +1783,8 @@ function fsCtxAcquire(innerId, on3d, owner){
 }
 // Gelände auf einer 2D-Karte ein- oder ausschalten (Tourenkarte hinter dem Blatt): geneigt mit Höhen,
 // Auflösung wie in der 3D-Ansicht (Hoch = swisstopo-Gelände, Spar = gröbere Höhendaten)
+// Neigung: flach bis 60°, mit Gelände bis 80° (flacher Blick zum Horizont, mit zwei Fingern nach oben ziehen)
+const FSM_PITCH_2D = 60, FSM_PITCH_3D = 80;
 async function fsmTerrainToggle(map, on){
   if(on === undefined) on = !map._fsTerrain;
   map._fsTerrain = on;
@@ -1790,11 +1792,13 @@ async function fsmTerrainToggle(map, on){
   if(!on){
     try{ map.setTerrain(null); }catch(e){}
     if(map.getPitch() > 1) map.easeTo({pitch: 0, duration: 500});
+    setTimeout(()=>{ try{ if(!map._fsTerrain) map.setMaxPitch(FSM_PITCH_2D); }catch(e){} }, 600);
     return;
   }
   if(!navigator.onLine){ map._fsTerrain = false; fsmTerrainButtons(map); showToast('3D braucht Internet für das Gelände.', true); return; }
   if(!(await fsmTerrainSource(map))) return;
   map.setTerrain({source:'fs-terrain', exaggeration:1});
+  try{ map.setMaxPitch(FSM_PITCH_3D); }catch(e){}
   fsmRasterReload(map);
   try{ map.setSky({'sky-color':'#8DBCE3', 'horizon-color':'#E3EEF6', 'fog-color':'#EEF3F7', 'sky-horizon-blend':0.5, 'horizon-fog-blend':0.6, 'fog-ground-blend':0.35}); }catch(e){}
   // Schräg auf denselben Ausschnitt; die Mitte liegt im sichtbaren Teil (über dem Blatt bzw. unter der Leiste)
@@ -1856,7 +1860,7 @@ async function fsmTerrainSource(map){
 }
 async function fsmTerrainSetQuality(map, q){
   try{ localStorage.setItem(fs3dQualityKey().key, q); }catch(e){}
-  if(map._fsTerrain && await fsmTerrainSource(map)){ map.setTerrain({source:'fs-terrain', exaggeration:1}); fsmRasterReload(map); }
+  if(map._fsTerrain && await fsmTerrainSource(map)){ map.setTerrain({source:'fs-terrain', exaggeration:1}); try{ map.setMaxPitch(FSM_PITCH_3D); }catch(e){} fsmRasterReload(map); }
   fsmSyncPanel(map);
 }
 // 3D-Knopf gefüllt, solange 3D an ist («Gipfel ringsum» steht dann im Ebenen-Fenster, damit die Knopfsäule
@@ -6802,6 +6806,7 @@ function fs3dMlOpen(opts){
       if(map.getSource('dem')) map.removeSource('dem');
       map.addSource('dem', spec);
       map.setTerrain({source:'dem', exaggeration:1});
+      try{ map.setMaxPitch(FSM_PITCH_3D); }catch(e){}
     };
     fsmWhenLoaded(map, ()=>{
       if(fs3dMap !== map) return;
@@ -8317,7 +8322,7 @@ function fsmCreateMap(container, opts){
   const map = new maplibregl.Map({
     container, style: fsmBaseStyle(), center:[c[1], c[0]], zoom: opts.zoom != null ? opts.zoom : 8,
     bounds: opts.bounds || undefined, fitBoundsOptions: opts.fitBoundsOptions || undefined,
-    maxPitch: 60, attributionControl: {compact: true}, dragRotate: true, touchPitch: true,
+    maxPitch: FSM_PITCH_2D, attributionControl: {compact: true}, dragRotate: true, touchPitch: true,
     maxBounds: FSM_BOUNDS
   });
   map._fsm = {lines:0, markers:[], on3d: opts.on3d || null, overlays:{}, ctlTop: opts.ctlTop || 0, gpsOnce: !!opts.gpsOnce, search: !!opts.search, full: !!opts.full};
@@ -25050,6 +25055,7 @@ function fsScanCreate3d(s, onReady){
     fsmSetBase(map, 'luftbild', true);
     map.addSource('dem', {type:'raster-dem', tiles:[FS3D_DEM], tileSize:256, encoding:'terrarium', maxzoom: 14, attribution:'Höhen: Mapzen/AWS Terrain Tiles'});
     map.setTerrain({source:'dem', exaggeration:1});
+    try{ map.setMaxPitch(FSM_PITCH_3D); }catch(e){}
     try{ map.setSky({'sky-color':'#8DBCE3', 'horizon-color':'#E3EEF6', 'fog-color':'#EEF3F7', 'sky-horizon-blend':0.5, 'horizon-fog-blend':0.6, 'fog-ground-blend':0.35}); }catch(e){}
     onReady();
     if(s.origin) fsmAddMarker(map, s.origin.lat, s.origin.lon, '<div class="fs-scan-me" aria-label="Standort"></div>', {anchor:'center'});
