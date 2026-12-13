@@ -316,6 +316,9 @@ aus anderen Apps übernehmen.
   Abstieg eingetragen oder Skitour ⅓ (mind. 45 min) / zu Fuss 60 %; zurück 1 h vor Sonnenuntergang am Gipfel (`fsSunsetMin`, Schweizer Zeit, `FS_TURN_RESERVE`).
   Kasten oben im Ablauf (Hinweis, wenn der Gipfel erst nach der Umkehrzeit erreicht wird, mit spätestem Start), leere Umkehrzeile im Ablauf zeigt «≈ …»;
   Tourenzettel: in «Umkehrzeit & Entscheidungspunkte» (eingetragene Zeit bleibt, gerechnete als Vergleich).
+- Jahresrückblick (`fsOpenYearbook(period)`, Profil-Menü und Karte zuoberst in «Termine» `fsYbAgendaCardHtml`): Quelle «gemacht» (completions) und vergangene,
+  nicht abgesagte Termine mit Tour samt Teilnehmenden (`fsYbRaw`; gleiche Tour am gleichen Tag = ein Tag). Zeitraum Jahr oder Skisaison `S<Jahr>` (Nov–Mai, `fsYbIn`,
+  Karte in Skitour = laufende Saison); Vorgabe Gruppe, Wahl «Nur meine» bzw. Person. Letzte Seite «Als Bild teilen» (`fsYbImage`, 1080×1350, Schweiz mit Orten).
 - Termin «Für unterwegs» (Knopf in der Termin-Ansicht, `fsAgendaOffline`): alle Touren des Termins wie «Für unterwegs» der Tour, dazu eigene GPX-Routen und
   Treffpunkte als Eintrag `ag_<Termin-Id>`; 10 Tage.
 - Treffpunkte im Termin: Liste `meets` [{id, time, place, who, lat, lon}] (Formular `fsMeetsFieldHtml`/`fsMeetsCollect`, je Treffpunkt Zeit, Ort, Wer,
