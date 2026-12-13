@@ -2338,7 +2338,7 @@ html.fs-dark .fs-bw-grid .c .p{ color:#74C0FC; }
 .fsyb-disc b{ font-size:17px; } .fsyb-disc em{ font-style:normal; font-size:13px; color:var(--ink-soft); font-weight:600; }
 .fsyb-disc i{ position:absolute; left:0; top:0; bottom:0; width:0; background:color-mix(in srgb, var(--dc) 16%, transparent); }
 .fsyb-page.on .fsyb-disc i{ width:var(--w); transition:width 1s cubic-bezier(.2,.8,.2,1) calc(.15s + var(--i) * .12s); }
-.fsyb-bars{ display:grid; grid-template-columns:repeat(12, minmax(0,1fr)); gap:5px; height:42vh; max-height:320px; align-items:end; }
+.fsyb-bars{ display:grid; grid-template-columns:repeat(var(--n, 12), minmax(0,1fr)); gap:5px; height:42vh; max-height:320px; align-items:end; }
 .fsyb-bars div{ height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:4px; }
 .fsyb-bars i{ width:100%; height:0; border-radius:8px 8px 3px 3px; background:color-mix(in srgb, var(--ice-deep) 40%, var(--paper)); }
 .fsyb-bars div.best i{ background:var(--ice-deep); }
@@ -3933,3 +3933,13 @@ html .tabs .fs-kind-chips .tab.active .fs-i{ color:#fff; }
 .fs-firn-next .fs-firn-firn{ color:var(--ok); font-weight:700; }
 .fs-wxw-firn{ font-size:10px; font-weight:800; letter-spacing:.02em; color:var(--ok); border:1px solid currentColor; border-radius:6px; padding:0 4px; margin-top:2px; }
 .fs-bw-grid .c .w small, .fs-bw-grid .c .p small{ font-size:.78em; font-weight:600; opacity:.8; white-space:nowrap; }
+/* Rückblick: Saison, Teilen, Karte in «Termine» */
+.fsyb-big.fsyb-big-s{ font-size:clamp(72px, 24vw, 150px); }
+.fsyb-share{ position:sticky; bottom:76px; align-self:center; display:inline-flex; align-items:center; gap:8px; min-height:48px; margin-top:8px; }
+.fsyb-p-book .fsyb-book{ padding-bottom:12px; }
+.fs-yb-card{ display:flex; align-items:center; gap:12px; width:100%; min-height:60px; margin:0 0 18px; padding:10px 16px; border:1px solid var(--line); border-radius:16px;
+  background:var(--ice-light); color:var(--ink); font:inherit; text-align:left; cursor:pointer; }
+.fs-yb-card > .fs-i, .fs-yb-card > svg{ width:24px; height:24px; color:var(--accent-ink); flex:none; }
+.fs-yb-card span{ flex:1; display:flex; flex-direction:column; min-width:0; }
+.fs-yb-card b{ font-size:16px; } .fs-yb-card small{ font-size:13px; color:var(--ink-soft); }
+.fs-yb-card em{ font-style:normal; font-weight:800; font-size:13.5px; color:var(--accent-ink); white-space:nowrap; }

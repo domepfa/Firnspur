@@ -3567,6 +3567,7 @@ function agendaViewHtml(){
       <div></div>
       <button class="btn fs-fab" data-act="add-agenda">+ Neuer Termin</button>
     </div>
+    ${fsYbAgendaCardHtml()}
     ${state.agenda.length===0 ? `<div class="empty">
       <h3>Noch keine Termine geplant</h3>
       <p>Schlag einen Zeitraum und eine Tour vor – andere können sich direkt eintragen.</p>
@@ -17535,38 +17536,81 @@ async function fsYbTours(){
   return own.concat(others.filter(t=> t && t.id && !seen.has(t.id)).map(t=> ({t, disc: fsYbDiscOf(t, false)})));
 }
 const fsYbNum = v=>{ const n = parseFloat(String(v || '').replace(/['’\s]/g, '').replace(/[^\d.]/g, '')); return isFinite(n) ? n : 0; };
-function fsYbEntries(all, person, year){
+// Zeitraum: Jahr «2026» oder Skisaison «S2026» (November 2026 bis Mai 2027)
+function fsYbSeasonOf(date){ const y = +String(date).slice(0, 4), m = +String(date).slice(5, 7); return m >= 11 ? y : m <= 5 ? y - 1 : null; }
+function fsYbIn(date, period){
+  period = String(period);
+  if(period.charAt(0) === 'S') return fsYbSeasonOf(date) === +period.slice(1);
+  return String(date).slice(0, 4) === period;
+}
+function fsYbLabel(period){ period = String(period); if(period.charAt(0) !== 'S') return period; const y = +period.slice(1); return y + '/' + String(y + 1).slice(2); }
+function fsYbIsSeason(period){ return String(period).charAt(0) === 'S'; }
+// Alle «Tage draussen» als Rohliste: «gemacht» (completions) und vergangene, nicht abgesagte Termine mit Tour (Teilnehmende)
+function fsYbRaw(all){
+  const out = [], today = todayStr();
+  all.forEach(({t, disc})=> (t.completions || []).forEach(c=>{ if(c && c.date) out.push({t, disc, date: String(c.date).slice(0, 10), by: c.by || ''}); }));
+  const byId = new Map(all.map(x=> [x.t.id, x]));
+  (state.agenda || []).forEach(a=>{
+    if(!a || a.status === 'abgesagt' || typeof fsAgendaLageItems !== 'function') return;
+    let items = []; try{ items = fsAgendaLageItems(a); }catch(e){}
+    items.forEach(it=>{
+      if(!it.date || it.date > today) return;
+      const x = byId.get(it.t.id) || {t: it.t, disc: fsYbDiscOf(it.t, true)};
+      const names = (a.participants || []).map(p=> p && p.by).filter(Boolean);
+      if(!names.length) names.push(a.createdBy || '');
+      names.forEach(n=> out.push({t: x.t, disc: x.disc, date: it.date, by: n}));
+    });
+  });
+  return out;
+}
+function fsYbEntries(all, person, period){
   const me = person && person !== '*' ? fsNameKey(person) : null;
-  const out = [];
-  all.forEach(({t, disc})=> (t.completions || []).forEach(c=>{
-    if(!c || !c.date || String(c.date).slice(0, 4) !== String(year)) return;
-    if(me && fsNameKey(c.by || '') !== me) return;
-    out.push({t, disc, date: c.date, by: c.by || '?', hm: fsYbNum(t.elevationGain), alt: fsYbNum(t.targetAltitude)});
-  }));
-  // Gleiche Tour am gleichen Tag mit mehreren Namen = ein Tag draussen (bei «Alle»)
+  const raw = fsYbRaw(all).filter(e=> fsYbIn(e.date, period));
+  // Gleiche Tour am gleichen Tag (gemacht und/oder Termin, mehrere Namen) = ein Tag draussen
   const uniq = new Map();
-  out.forEach(e=>{ const k = e.t.id + '|' + e.date; if(!uniq.has(k)) uniq.set(k, Object.assign({names: []}, e)); uniq.get(k).names.push(e.by); });
-  return Array.from(uniq.values()).sort((a, b)=> String(a.date).localeCompare(String(b.date)));
+  raw.forEach(e=>{
+    const k = e.t.id + '|' + e.date;
+    if(!uniq.has(k)) uniq.set(k, {t: e.t, disc: e.disc, date: e.date, by: e.by || '?', names: [], hm: fsYbNum(e.t.elevationGain), alt: fsYbNum(e.t.targetAltitude)});
+    const u = uniq.get(k);
+    if(e.by && !u.names.some(n=> fsNameKey(n) === fsNameKey(e.by))) u.names.push(e.by);
+  });
+  return Array.from(uniq.values()).filter(e=> !me || e.names.some(n=> fsNameKey(n) === me)).sort((a, b)=> String(a.date).localeCompare(String(b.date)));
 }
 function fsYbPeople(all){
   const m = new Map();
-  all.forEach(({t})=> (t.completions || []).forEach(c=>{ if(c && c.by && c.date){ const k = fsNameKey(c.by); if(!m.has(k)) m.set(k, {name: c.by, n: 0}); m.get(k).n++; } }));
+  fsYbRaw(all).forEach(e=>{ if(e.by){ const k = fsNameKey(e.by); if(!m.has(k)) m.set(k, {name: e.by, n: 0}); m.get(k).n++; } });
   return Array.from(m.values()).sort((a, b)=> b.n - a.n);
 }
+// Jahre und (wenn Skitouren dabei sind) Skisaisons, neueste zuerst
 function fsYbYears(all){
-  const ys = new Set();
-  all.forEach(({t})=> (t.completions || []).forEach(c=>{ if(c && c.date) ys.add(String(c.date).slice(0, 4)); }));
-  return Array.from(ys).filter(y=> /^\d{4}$/.test(y)).sort().reverse();
+  const ys = new Set(), ss = new Set();
+  fsYbRaw(all).forEach(e=>{ ys.add(String(e.date).slice(0, 4)); const s = fsYbSeasonOf(e.date); if(s != null && e.disc === 'ski') ss.add(s); });
+  const list = Array.from(ys).filter(y=> /^\d{4}$/.test(y)).map(y=> ({p: y, k: +y + 0.5})).concat(Array.from(ss).map(y=> ({p: 'S' + y, k: y + 1})));
+  return list.sort((a, b)=> b.k - a.k).map(x=> x.p);
+}
+// Aktueller Zeitraum für die Karte in «Termine»: Skitour = laufende bzw. letzte Saison, sonst das Jahr
+function fsYbCurrentPeriod(){
+  const d = todayStr();
+  if(fsAppKey() === 'firnspur'){ const s = fsYbSeasonOf(d); return 'S' + (s != null ? s : +d.slice(0, 4) - 1); }
+  return d.slice(0, 4);
+}
+function fsYbAgendaCardHtml(){
+  const all = (state.tours || []).map(t=> ({t, disc: fsYbDiscOf(t, true)}));
+  const per = fsYbCurrentPeriod(), E = fsYbEntries(all, '*', per);
+  if(!E.length) return '';
+  const days = new Set(E.map(e=> e.date)).size, hm = E.reduce((s, e)=> s + e.hm, 0);
+  return `<button type="button" class="fs-yb-card" data-act="fs-yearbook" data-period="${per}">${fsIconHtml('star')}<span><b>${fsYbIsSeason(per) ? 'Saison ' : ''}${fsYbLabel(per)}</b><small>${days} ${days === 1 ? 'Tag' : 'Tage'} draussen${hm ? ' · ' + fsYbFmt(hm) + ' Hm' : ''}</small></span><em>Rückblick →</em></button>`;
 }
 const fsYbFmt = n=> String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '’');
 const FS_YB_MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 function fsYbPages(E, all, person, year){
+  const lbl = fsYbLabel(year), season = fsYbIsSeason(year);
   const hm = E.reduce((s, e)=> s + e.hm, 0);
   const days = new Set(E.map(e=> e.date)).size;
   const peaks = new Set(E.map(e=> fsNameKey(e.t.name || ''))).size;
   const pages = [];
   const who = person === '*' ? 'Euer' : 'Dein';
-  pages.push({k:'intro', html: `<div class="fsyb-big">${year}</div><p class="fsyb-kicker">${who} Bergjahr${person !== '*' ? ', ' + esc(person) : ''}</p>
+  pages.push({k:'intro', html: `<div class="fsyb-big${season ? ' fsyb-big-s' : ''}">${lbl}</div><p class="fsyb-kicker">${who} ${season ? 'Skisaison' : 'Bergjahr'}${person !== '*' ? ', ' + esc(person) : ''}</p>
     <div class="fsyb-stats"><div><b data-count="${E.length}">${E.length}</b><span>Touren</span></div><div><b data-count="${hm}" data-sep>${fsYbFmt(hm)}</b><span>Höhenmeter</span></div>
     <div><b data-count="${days}">${days}</b><span>Tage draussen</span></div><div><b data-count="${peaks}">${peaks}</b><span>Ziele</span></div></div>`});
   // Disziplinen
@@ -17577,18 +17621,19 @@ function fsYbPages(E, all, person, year){
       `<div class="fsyb-disc fsyb-d-${x.d}" style="--w:${(x.n / maxN * 100).toFixed(0)}%; --i:${i}">${fsIconHtml(FS_YB_DISC[x.d][1])}<span><b>${FS_YB_DISC[x.d][0]}</b><em>${x.n} ${x.n === 1 ? 'Tour' : 'Touren'} · ${fsYbFmt(x.hm)} Hm</em></span><i></i></div>`).join('')}</div>`});
   }
   // Monate
-  const mon = FS_YB_MONTHS.map((m, i)=> E.filter(e=> +String(e.date).slice(5, 7) === i + 1).reduce((s, e)=> s + (e.hm || 300), 0));
+  const mi = season ? [10, 11, 0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const mon = mi.map(i=> E.filter(e=> +String(e.date).slice(5, 7) === i + 1).reduce((s, e)=> s + (e.hm || 300), 0));
   const mx = Math.max(1, ...mon), best = mon.indexOf(Math.max(...mon));
-  pages.push({k:'months', html: `<p class="fsyb-kicker">Über das Jahr</p><h2 class="fsyb-h">Stärkster Monat: ${['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'][best]}</h2>
-    <div class="fsyb-bars">${mon.map((v, i)=> `<div class="${i === best ? 'best' : ''}" style="--h:${(v / mx * 100).toFixed(0)}%; --i:${i}"><i></i><small>${FS_YB_MONTHS[i].slice(0, 1)}</small></div>`).join('')}</div>
+  pages.push({k:'months', html: `<p class="fsyb-kicker">Über ${season ? 'die Saison' : 'das Jahr'}</p><h2 class="fsyb-h">Stärkster Monat: ${['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'][mi[best]]}</h2>
+    <div class="fsyb-bars" style="--n:${mi.length}">${mon.map((v, i)=> `<div class="${i === best ? 'best' : ''}" style="--h:${(v / mx * 100).toFixed(0)}%; --i:${i}"><i></i><small>${FS_YB_MONTHS[mi[i]].slice(0, season ? 3 : 1)}</small></div>`).join('')}</div>
     <p class="fsyb-note">Höhenmeter pro Monat${E.some(e=> !e.hm) ? ' (Touren ohne Angabe zählen mit 300 Hm)' : ''}</p>`});
   // Spurenkarte
   const P = E.map(e=> ({e, p: fsTourSummitPoint(e.t) || tourMapPoint(e.t)})).filter(x=> x.p && isFinite(x.p.lat) && typeof projectLatLon === 'function');
   if(P.length && typeof GEO_CH_CANTON_PATHS !== 'undefined'){
     const xy = P.map(x=> projectLatLon(x.p.lat, x.p.lon));
     const VB = GEO_CH_VIEWBOX;
-    pages.push({k:'map', html: `<p class="fsyb-kicker">${P.length} Orte, in der Reihenfolge des Jahres</p>
-      <svg class="fsyb-map" viewBox="-4 -4 ${VB.w + 8} ${VB.h + 8}" role="img" aria-label="Karte der Touren ${year}">
+    pages.push({k:'map', html: `<p class="fsyb-kicker">${P.length} Orte, in der Reihenfolge ${season ? 'der Saison' : 'des Jahres'}</p>
+      <svg class="fsyb-map" viewBox="-4 -4 ${VB.w + 8} ${VB.h + 8}" role="img" aria-label="Karte der Touren ${lbl}">
         <path class="fsyb-ch" d="${Object.values(GEO_CH_CANTON_PATHS).join(' ')}"/>
         ${typeof GEO_CH_LAKE_PATHS !== 'undefined' ? `<path class="fsyb-lake" d="${Object.values(GEO_CH_LAKE_PATHS).join(' ')}"/>` : ''}
         <polyline class="fsyb-trail" pathLength="100" points="${xy.map(p=> p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' ')}"/>
@@ -17602,25 +17647,68 @@ function fsYbPages(E, all, person, year){
   pages.push({k:'tops', html: `<p class="fsyb-kicker">Höhepunkte</p><div class="fsyb-cards">
     ${card('Höchster Punkt', hi, hi ? fsYbFmt(hi.alt) + ' m' : '')}${card('Meiste Höhenmeter an einem Tag', big, big ? fsYbFmt(big.hm) + ' Hm' : '')}
     ${card('Erste Tour', E[0], FS_YB_DISC[E[0].disc][0])}${E.length > 1 ? card('Letzte Tour', E[E.length - 1], FS_YB_DISC[E[E.length - 1].disc][0]) : ''}</div>`});
-  // Seilschaft: andere Namen am gleichen Tag auf derselben Tour
-  if(person !== '*'){
-    const pk = fsNameKey(person), cnt = new Map();
-    E.forEach(e=> (e.t.completions || []).forEach(c=>{ if(c && c.date === e.date && c.by && fsNameKey(c.by) !== pk){ const k = fsNameKey(c.by); if(!cnt.has(k)) cnt.set(k, {name: c.by, n: 0}); cnt.get(k).n++; } }));
+  // Seilschaft: andere Namen am gleichen Tag auf derselben Tour (gemacht und Teilnehmende der Termine);
+  // bei der Gruppe: wer am meisten Tage dabei war
+  {
+    const pk = person !== '*' ? fsNameKey(person) : null, cnt = new Map();
+    E.forEach(e=> (e.names || []).forEach(n=>{ if(!n || (pk && fsNameKey(n) === pk)) return; const k = fsNameKey(n); if(!cnt.has(k)) cnt.set(k, {name: n, n: 0}); cnt.get(k).n++; }));
     const top = Array.from(cnt.values()).sort((a, b)=> b.n - a.n).slice(0, 5);
-    if(top.length) pages.push({k:'crew', html: `<p class="fsyb-kicker">Seilschaft</p><h2 class="fsyb-h">Am meisten unterwegs mit ${esc(top[0].name)}</h2>
+    if(top.length && (pk || top.length > 1)) pages.push({k:'crew', html: `<p class="fsyb-kicker">${pk ? 'Seilschaft' : 'Am meisten dabei'}</p><h2 class="fsyb-h">${pk ? 'Am meisten unterwegs mit ' + esc(top[0].name) : esc(top[0].name) + ' war ' + top[0].n + ' ' + (top[0].n === 1 ? 'Tag' : 'Tage') + ' dabei'}</h2>
       <div class="fsyb-crew">${top.map((x, i)=> `<div style="--i:${i}"><span class="fsyb-av">${esc((x.name || '?').trim().charAt(0).toUpperCase())}</span><b>${esc(x.name)}</b><em>${x.n} ${x.n === 1 ? 'Tag' : 'Tage'}</em></div>`).join('')}</div>`});
   }
   // Fotos aus den Erfahrungen des Jahres
   const ppk = person !== '*' ? fsNameKey(person) : null;
   const photos = [];
-  all.forEach(({t})=> (t.erfahrungen || []).forEach(x=>{ if(x && String(x.date || '').slice(0, 4) === String(year) && (!ppk || fsNameKey(x.by || '') === ppk)) (x.photos || []).forEach(ph=>{ if(ph && ph.url) photos.push({url: ph.url, name: t.name}); }); }));
+  all.forEach(({t})=> (t.erfahrungen || []).forEach(x=>{ if(x && x.date && fsYbIn(x.date, year) && (!ppk || fsNameKey(x.by || '') === ppk)) (x.photos || []).forEach(ph=>{ if(ph && ph.url) photos.push({url: ph.url, name: t.name}); }); }));
   if(photos.length) pages.push({k:'photos', html: `<p class="fsyb-kicker">${photos.length} ${photos.length === 1 ? 'Foto' : 'Fotos'}</p><div class="fsyb-photos">${photos.slice(0, 9).map((ph, i)=>
     `<figure style="--i:${i}"><img src="${esc(ph.url)}" alt="${esc(ph.name || '')}" loading="lazy"></figure>`).join('')}</div>`});
   // Tourenbuch
-  pages.push({k:'book', html: `<p class="fsyb-kicker">Tourenbuch ${year}</p><ol class="fsyb-book">${E.map(e=> `<li><time>${esc(fmtDateOnly(e.date))}</time><span class="fsyb-d-${e.disc}">${fsIconHtml(FS_YB_DISC[e.disc][1])}</span><b>${esc(e.t.name || '')}${e.t.routeName ? ' <em>' + esc(e.t.routeName) + '</em>' : ''}</b>${e.hm ? `<small>${fsYbFmt(e.hm)} Hm</small>` : ''}</li>`).join('')}</ol>`});
+  pages.push({k:'book', html: `<p class="fsyb-kicker">Tourenbuch ${lbl}</p><ol class="fsyb-book">${E.map(e=> `<li><time>${esc(fmtDateOnly(e.date))}</time><span class="fsyb-d-${e.disc}">${fsIconHtml(FS_YB_DISC[e.disc][1])}</span><b>${esc(e.t.name || '')}${e.t.routeName ? ' <em>' + esc(e.t.routeName) + '</em>' : ''}</b>${e.hm ? `<small>${fsYbFmt(e.hm)} Hm</small>` : ''}</li>`).join('')}</ol>
+    <button type="button" class="btn fsyb-share" data-yb="share">${fsIconHtml('share')}Als Bild teilen</button>`});
   return pages;
 }
-async function fsOpenYearbook(){
+// Bild 1080 × 1350 zum Teilen: Zeitraum, Kennzahlen, Schweiz mit Orten, Monate, Höhepunkte
+async function fsYbImage(E, person, period){
+  const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'), css = getComputedStyle(document.documentElement);
+  const col = (v, d)=> (css.getPropertyValue(v) || '').trim() || d;
+  const ink = col('--ink', '#0F1E27'), soft = col('--ink-soft', '#4A5A64'), acc = col('--ice-deep', '#1E6AA0'), bg = col('--cream', '#F6F4EF');
+  try{ await document.fonts.ready; }catch(e){}
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const season = fsYbIsSeason(period);
+  g.fillStyle = soft; g.font = '800 34px Manrope, system-ui, sans-serif';
+  g.fillText(((person === '*' ? 'Unsere ' : 'Meine ') + (season ? 'Skisaison' : 'Bergjahr')).toUpperCase() + (person !== '*' ? ' · ' + person : ''), 70, 110);
+  g.fillStyle = acc; g.font = '400 200px "Instrument Serif", Georgia, serif'; g.fillText(fsYbLabel(period), 60, 290);
+  const hm = E.reduce((s, e)=> s + e.hm, 0), days = new Set(E.map(e=> e.date)).size, peaks = new Set(E.map(e=> fsNameKey(e.t.name || ''))).size;
+  [[E.length, 'Touren'], [fsYbFmt(hm), 'Höhenmeter'], [days, 'Tage'], [peaks, 'Ziele']].forEach((x, i)=>{
+    const X = [70, 270, 560, 760][i]; g.fillStyle = ink; g.font = '800 64px Manrope, system-ui, sans-serif'; g.fillText(String(x[0]), X, 410);
+    g.fillStyle = soft; g.font = '600 28px Manrope, system-ui, sans-serif'; g.fillText(x[1], X, 452);
+  });
+  // Schweiz mit den Orten
+  if(typeof GEO_CH_CANTON_PATHS !== 'undefined' && typeof projectLatLon === 'function' && typeof Path2D !== 'undefined'){
+    const VB = GEO_CH_VIEWBOX, sc = 860 / VB.w, ox = 110, oy = 500;
+    g.save(); g.translate(ox, oy); g.scale(sc, sc);
+    g.fillStyle = col('--paper', '#ffffff'); g.strokeStyle = col('--line', '#D9DEE2'); g.lineWidth = 0.6;
+    const ch = new Path2D(Object.values(GEO_CH_CANTON_PATHS).join(' ')); g.fill(ch); g.stroke(ch);
+    if(typeof GEO_CH_LAKE_PATHS !== 'undefined'){ g.fillStyle = col('--ice-light', '#DCEAF4'); g.fill(new Path2D(Object.values(GEO_CH_LAKE_PATHS).join(' '))); }
+    g.restore();
+    E.forEach(e=>{ const p = fsTourSummitPoint(e.t) || (typeof tourMapPoint === 'function' ? tourMapPoint(e.t) : null); if(!p || !isFinite(p.lat)) return;
+      const q = projectLatLon(p.lat, p.lon), x = ox + q.x * sc, y = oy + q.y * sc;
+      g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, 13, 0, 7); g.fill(); g.fillStyle = acc; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); });
+  }
+  // Höhepunkte
+  const hi = E.reduce((m, e)=> e.alt > (m ? m.alt : 0) ? e : m, null), big = E.reduce((m, e)=> e.hm > (m ? m.hm : 0) ? e : m, null);
+  let y = 1135;
+  const fit = (txt, max)=>{ let tx = txt; while(g.measureText(tx).width > max && tx.length > 4) tx = tx.slice(0, -2); return tx === txt ? txt : tx.trim() + '…'; };
+  [[hi, 'Höchster Punkt', hi && fsYbFmt(hi.alt) + ' m'], [big, 'Meiste Höhenmeter', big && fsYbFmt(big.hm) + ' Hm']].forEach(x=>{
+    if(!x[0] || !x[2] || /^0 /.test(x[2])) return;
+    g.fillStyle = soft; g.font = '600 28px Manrope, system-ui, sans-serif'; g.fillText(x[1], 70, y);
+    g.fillStyle = ink; g.font = '800 36px Manrope, system-ui, sans-serif'; g.fillText(fit((x[0].t.name || '') + ' · ' + x[2], W - 140), 70, y + 44); y += 92;
+  });
+  g.fillStyle = soft; g.font = '600 24px Manrope, system-ui, sans-serif'; g.textAlign = 'right'; g.fillText('Firnspur', W - 70, H - 28); g.textAlign = 'left';
+  return await new Promise(r=> cv.toBlob(b=> r(b), 'image/png'));
+}
+async function fsOpenYearbook(period){
   const ov = document.createElement('div');
   ov.className = 'fsyb';
   ov.innerHTML = '<div class="fsyb-load">Jahresrückblick wird zusammengestellt …</div>';
@@ -17628,19 +17716,21 @@ async function fsOpenYearbook(){
   pushOverlayLayer(()=>{ clearInterval(ov._timer); ov.remove(); });
   const all = await fsYbTours();
   const years = fsYbYears(all), people = fsYbPeople(all);
-  if(!years.length){ ov.innerHTML = `<button type="button" class="fsyb-x" data-yb="close" aria-label="Schliessen">×</button><div class="fsyb-load">Noch keine Tour als gemacht eingetragen. «Nachtragen» in einer Tour füllt den Rückblick.</div>`; ov.querySelector('[data-yb="close"]').onclick = ()=> closeTopOverlayLayer(); return; }
+  if(!years.length){ ov.innerHTML = `<button type="button" class="fsyb-x" data-yb="close" aria-label="Schliessen">×</button><div class="fsyb-load">Noch keine Tour als gemacht eingetragen und kein vergangener Termin. «Nachtragen» in einer Tour oder ein Termin mit Tour füllt den Rückblick.</div>`; ov.querySelector('[data-yb="close"]').onclick = ()=> closeTopOverlayLayer(); return; }
   const meKey = state.myName ? fsNameKey(state.myName) : '';
-  let person = people.some(p=> fsNameKey(p.name) === meKey) ? (people.find(p=> fsNameKey(p.name) === meKey).name) : '*';
-  let year = years.find(y=> fsYbEntries(all, person, y).length) || years[0];
+  const meName = people.some(p=> fsNameKey(p.name) === meKey) ? people.find(p=> fsNameKey(p.name) === meKey).name : null;
+  // Vorgabe: die Gruppe; «Nur meine» = eigener Name
+  let person = '*';
+  let year = period && years.indexOf(String(period)) >= 0 ? String(period) : (years.find(y=> fsYbEntries(all, person, y).length) || years[0]);
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let idx = 0, pages = [], paused = false;
   const build = ()=>{
     const E = fsYbEntries(all, person, year);
-    pages = E.length ? fsYbPages(E, all, person, year) : [{k:'empty', html: `<div class="fsyb-big">${year}</div><p class="fsyb-kicker">Keine Touren ${person === '*' ? '' : 'von ' + esc(person) + ' '}in diesem Jahr.</p>`}];
+    pages = E.length ? fsYbPages(E, all, person, year) : [{k:'empty', html: `<div class="fsyb-big${fsYbIsSeason(year) ? ' fsyb-big-s' : ''}">${fsYbLabel(year)}</div><p class="fsyb-kicker">Keine Touren ${person === '*' ? '' : 'von ' + esc(person) + ' '}in ${fsYbIsSeason(year) ? 'dieser Saison' : 'diesem Jahr'}.</p>`}];
     ov.innerHTML = `<div class="fsyb-prog">${pages.map(()=> '<i><b></b></i>').join('')}</div>
       <div class="fsyb-top"><div class="fsyb-sel">
-        <select data-yb="year" aria-label="Jahr">${years.map(y=> `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select>
-        <select data-yb="person" aria-label="Person"><option value="*" ${person === '*' ? 'selected' : ''}>Alle</option>${people.map(p=> `<option ${p.name === person ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+        <select data-yb="year" aria-label="Jahr oder Saison">${years.map(y=> `<option value="${y}" ${y === year ? 'selected' : ''}>${fsYbIsSeason(y) ? 'Saison ' : ''}${fsYbLabel(y)}</option>`).join('')}</select>
+        <select data-yb="person" aria-label="Wer"><option value="*" ${person === '*' ? 'selected' : ''}>Gruppe</option>${meName ? `<option value="${esc(meName)}" ${meName === person ? 'selected' : ''}>Nur meine</option>` : ''}${people.filter(p=> p.name !== meName).map(p=> `<option value="${esc(p.name)}" ${p.name === person ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
       </div><button type="button" class="fsyb-x" data-yb="close" aria-label="Schliessen">×</button></div>
       <div class="fsyb-stage">${pages.map((p, i)=> `<section class="fsyb-page fsyb-p-${p.k}" data-i="${i}" aria-hidden="true">${p.html}</section>`).join('')}</div>
       <div class="fsyb-nav"><button type="button" data-yb="prev" aria-label="Zurück">‹</button><button type="button" data-yb="next" aria-label="Weiter">›</button></div>`;
@@ -17649,6 +17739,12 @@ async function fsOpenYearbook(){
     ov.querySelector('[data-yb="person"]').onchange = e=>{ person = e.target.value; idx = 0; build(); };
     ov.querySelector('[data-yb="prev"]').onclick = ()=> go(idx - 1);
     ov.querySelector('[data-yb="next"]').onclick = ()=> go(idx + 1);
+    const sb = ov.querySelector('[data-yb="share"]');
+    if(sb) sb.onclick = async ()=>{
+      sb.disabled = true; const old = sb.innerHTML; sb.innerHTML = 'Bild wird erstellt …';
+      try{ const blob = await fsYbImage(E, person, year); if(blob) await fsShareFiles([new File([blob], 'Rueckblick-' + fsYbLabel(year).replace('/', '-') + '.png', {type: 'image/png'})], 'Rückblick ' + fsYbLabel(year), ''); }
+      finally{ sb.disabled = false; sb.innerHTML = old; }
+    };
     show(0);
   };
   function show(i){
@@ -17670,7 +17766,7 @@ async function fsOpenYearbook(){
   function go(i){ if(i >= 0 && i < pages.length) show(i); }
   // Antippen: linkes Drittel zurück, sonst weiter; gedrückt halten pausiert
   let downAt = 0;
-  ov.addEventListener('pointerdown', e=>{ if(e.target.closest('select, button, .fsyb-book, a')) return; downAt = Date.now(); paused = true; ov.classList.add('paused'); });
+  ov.addEventListener('pointerdown', e=>{ if(e.target.closest('select, button, .fsyb-book, .fsyb-p-book, a')) return; downAt = Date.now(); paused = true; ov.classList.add('paused'); });
   ov.addEventListener('pointerup', e=>{
     if(!downAt) return;
     const held = Date.now() - downAt > 350; downAt = 0; paused = false; ov.classList.remove('paused');
@@ -17688,7 +17784,7 @@ document.addEventListener('click', (ev)=>{
   if(!el) return;
   ev.preventDefault(); ev.stopPropagation();
   const menu = el.closest('details'); if(menu) menu.open = false;
-  fsOpenYearbook();
+  fsOpenYearbook(el.getAttribute('data-period') || null);
 }, true);
 
 /* ================= Bibliothek: Suche, Gemacht-Filter, Kartenfuss =================
