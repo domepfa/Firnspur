@@ -45,7 +45,7 @@ aus anderen Apps übernehmen.
   inzwischen selbst verschoben: `_fsCtxMoved`). «Karte bearbeiten» leiht sie im Vollbild
   aus (`fsEdAcquire`/`fsEdRelease`, Werkzeuge als FL-Hülle aus `renderPointsEditorMap`); Formular und Blatt zeigen
   nur eine Übersicht (`fsEdCompact`). 3D ist dieselbe Karte, geneigt mit Gelände (`fsmTerrainToggle`; Hoch =
-  swisstopo-Gelände, Spar = Terrarium, Wahl im Ebenen-Fenster; Neigung flach bis 60°, mit Gelände bis 80° `FSM_PITCH_2D/3D`; Zurück macht sie flach; nach dem Einschalten lädt
+  swisstopo-Gelände, Spar = Terrarium, Wahl im Ebenen-Fenster; Neigung flach bis 60°, mit Gelände bis 80° `FSM_PITCH_2D/3D`; Einschalten bei offener Tour neigt auf die Tour, ausser die Karte wurde verschoben (`_fsCtxMoved`), dann am Ort; Zurück macht sie flach; nach dem Einschalten lädt
   `fsmRasterReload` die Rasterkacheln neu, sonst flackern in 2D geladene Kacheln beim Verschieben). Eigene Ansichten nur noch
   für Überflug/«Bearbeiten in 3D» (`fs3dMlOpen`), «Gipfel ringsum» (Cesium) und Hang-Scan.
 - Grundkarten (`FSM_BASES`): Karte, Winter (Landeskarte Winterausgabe), Luftbild, Luftbild + Namen, Luftbild Winter
