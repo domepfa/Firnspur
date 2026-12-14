@@ -1819,9 +1819,11 @@ async function fsmTerrainToggle(map, on){
   const sheet = document.documentElement.classList.contains('fs-sheet-open');
   const ins = sheet ? {top: 0, bottom: fsSheetMapPadPx(fsSheetDetent === 'full' ? 'half' : fsSheetDetent)} : (fsmIsHomeMap(map) ? fsHomeInset() : {top: 0, bottom: 0});
   const top = 60 + ins.top, bottom = ins.bottom + 20, offset = [0, Math.round((top - bottom) / 2)];
+  // Mitte = was jetzt in der Mitte des sichtbaren Teils liegt (bleibt dort stehen)
   let target = {center: map.getCenter(), zoom: Math.max(map.getZoom(), 11)};
-  if(sheet && map._fsCoords && map._fsCoords.length){
-    // Tour offen: schräg auf die Tour
+  try{ const cv = map.getCanvas(); target.center = map.unproject([cv.clientWidth / 2, cv.clientHeight / 2 + offset[1]]); }catch(e){}
+  if(sheet && map._fsCoords && map._fsCoords.length && !map._fsCtxMoved){
+    // Tour offen und Karte nicht selbst verschoben: schräg auf die Tour
     const bb = new maplibregl.LngLatBounds();
     map._fsCoords.forEach(c=> bb.extend([c[1], c[0]]));
     const cam = map.cameraForBounds(bb, {padding: {top, bottom, left: 30, right: 70}, maxZoom: 14, bearing: map.getBearing()});
