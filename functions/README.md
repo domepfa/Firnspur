@@ -22,6 +22,12 @@ Vier Cloud Functions in dieser Datei, **alle vier deployt und live** (Node.js 22
   nur Angehaktes kommt ins Formular «Neue Tour». Nutzt bewusst ein stärkeres Modell
   (`claude-opus-5-5`) als die Kletter-Scans, weil es hier darum geht, das Wichtige herauszulesen.
 
+- `sacInfo` — liest eine öffentliche Seite des SAC-Tourenportals (Link aus der SAC-App geteilt) und gibt
+  Ziel, Höhe, Route, Schwierigkeit, Zeiten, Höhenmeter, bei Hütten Lage, Öffnungsmonate, Plätze und Zustiege
+  zurück (Leser in `sac.js`, ohne KI und ohne Kosten). Beschreibungen und Bilder werden nicht übernommen,
+  kostenpflichtige Routen liefern nur, was ohne Login sichtbar ist. **Neu – muss noch deployt werden**
+  (`firebase deploy --only functions:sacInfo`); bis dahin nimmt die App nur, was swisstopo kennt.
+
 Falls künftig eine neue Function dazukommt, zeigt ihr "📷 Foto scannen"-Knopf in der App
 bis zum nächsten Deploy eine Fehlermeldung statt zu funktionieren — das ist erwartet und
 harmlos, nichts anderes in der App ist davon betroffen.

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bergtouren-shell-v404';
+const CACHE_NAME = 'bergtouren-shell-v405';
 const SHELL_ASSETS = [
   './', './index.html', './fixseil.html', './wandern.html', './0-shared.js', './0-ski-wandern.js', './look.css', './0-geo-ch.js',
   './manifest.json', './manifest-fixseil.json', './manifest-wandern.json', './wandern-hero.jpg',
@@ -31,7 +31,7 @@ async function handleShareTarget(request, redirectPage){
     const files = formData.getAll('sharedFiles').filter((f) => f && f.size);
     const cache = await caches.open(SHARE_CACHE);
     await cache.put('/__shared-data', new Response(JSON.stringify({
-      text, url, title, fileCount: files.length
+      text, url, title, fileCount: files.length, fileNames: files.map((f) => f.name || '')
     }), { headers: { 'Content-Type': 'application/json' } }));
     for (let i = 0; i < files.length; i++){
       await cache.put('/__shared-file-' + i, new Response(files[i], {

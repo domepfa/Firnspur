@@ -18,7 +18,7 @@
       "text": "text",
       "url": "url",
       "files": [
-        { "name": "sharedFiles", "accept": ["image/*"] }
+        { "name": "sharedFiles", "accept": ["image/*", ".gpx", "application/gpx+xml", "application/octet-stream"] }
       ]
     }
   }

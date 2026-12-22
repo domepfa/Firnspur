@@ -177,6 +177,13 @@ aus anderen Apps übernehmen.
   Routen (von jedem Anfang bis zum Gipfel-Knoten, sonst gierig verkettet), `fsSacRoutes` setzt die Art (andere Abfahrt als Aufstieg:
   zweite Route umgedreht als «Abfahrt»). Neue Tour aus SAC: Zeit (`fsSacDuration`), Auf-/Abstieg Hm, Routenname, weitere Routen.
   Bearbeiten-Karte ohne Punkte/Linie passt sich auf den GPX-Track ein.
+- Aus dem SAC-Tourenportal (`fsSacImport`): Link aus der SAC-App teilen (Teilen-Ziel in den Manifesten, `openShareImportModal` erkennt SAC-Links
+  `fsSacLinkOf` und GPX-Dateien → `fsGpxImportFile`) oder «+» → «Aus SAC-Link» (`fsSacLinkAsk`). Hochtour/Klettern/Wanderung wechseln in die passende Disziplin.
+  Fakten von der Cloud Function `sacInfo` (`functions/sac.js` liest die öffentliche SAC-Seite: Ziel, Höhe, Route, Schwierigkeit, Zeiten, Hm; Hütte mit Lage aus LV95,
+  Öffnungsmonaten, Plätzen, Telefon/Web, Zustiegen), Skitour-Linie von swisstopo (SAC-Nummer in `url_sac_de`; fehlt die Route, Wahl einer anderen Route aufs selbe Ziel,
+  dann ohne deren Zeit/Hm). Blatt mit «Schon vorhanden» (gleiche Nummer im Link), «Neue Tour/Hütte anlegen» (`fsSacNewTour`/`fsSacNewHut`: Formular vorausgefüllt,
+  Zustiege als Text in «Anfahrt – Details»), mit Linie auch «Zu einer Tour in der Nähe». Beschreibung/Bilder nur verlinkt, kostenpflichtige Inhalte nicht umgangen;
+  ohne Function nur, was swisstopo kennt.
 - SAC-Skitour/Wanderroute auf der Startkarte antippen → «Zu einer Tour in der Nähe» (`fsTrackAttachUi`): Touren nach Abstand zur Linie
   (bis 15 km mit Abstand, sonst «Weiter weg» alphabetisch), nächste vorgewählt. Ersetzt nie: ohne Linie wird es die Route, sonst eine
   weitere Route (SAC als Aufstieg); ersetzen nur im Tourformular.
