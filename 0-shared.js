@@ -19764,6 +19764,7 @@ function fsRlRender(openId){
           <div class="field"><label>Wanderskala (T)</label><select data-f="difficultyT"><option value="">–</option>${opt(HIKE_SCALE_ORDER, r.difficultyT)}</select></div>
         </div>
         <div class="field"><label>Beschreibung</label><textarea data-f="description">${esc(r.description || '')}</textarea></div>
+        ${cfg.type === 'hut' ? `<div class="field"><label>Link (z. B. SAC-Seite)</label><input type="url" data-f="link" value="${esc(r.link || '')}"/></div>` : ''}
         <div class="field"><label>Link zu einer GPX-Datei</label><input type="url" data-f="gpxLink" value="${esc(r.gpxLink || '')}"/></div>
       </details>
     </div>`; }).join('') : `<p class="hint" style="margin:0 0 8px;">${esc(cfg.empty)}</p>`;
@@ -20208,8 +20209,16 @@ function accessRouteRowHtml(r, index, hutId){
       return parts.length ? `<div class="stat-row">${parts.join('')}</div>` : ''; })()}
     ${diffBadges.length ? `<div class="badge-row">${diffBadges.join(' ')}</div>` : ''}
     ${r.description ? `<p class="excerpt">${esc(r.description)}</p>` : ''}
+    ${fsArLinkHtml(r)}
   </div>`;
 }
+// Link eines Zustiegs (z. B. zur SAC-Seite) – öffnet nur den Link, nicht den Zustieg
+function fsArLinkLabel(u){ return /(^|\.)sac-cas\.ch\//.test(String(u).replace(/^https?:\/\//, '')) ? 'Auf der SAC-Seite ansehen' : 'Link öffnen'; }
+function fsArLinkHtml(r){
+  if(!r || !/^https?:\/\//.test(r.link || '')) return '';
+  return `<a class="fs-ar-link" href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">${fsIconHtml('link')}${fsArLinkLabel(r.link)}</a>`;
+}
+document.addEventListener('click', (e)=>{ if(e.target.closest && e.target.closest('a.fs-ar-link')) e.stopPropagation(); }, true);
 
 function accessRouteDetailHtml(hutId, route){
   const r = route;
@@ -20227,6 +20236,7 @@ function accessRouteDetailHtml(hutId, route){
       ${r.difficultyT ? `<span class="badge" style="background:${(HIKE_SCALE[r.difficultyT]||HIKE_SCALE.T1).color}">${esc(r.difficultyT)}</span>` : ''}
     </div>` : ''}
     ${r.description ? `<div class="detail-section"><h4>Beschreibung</h4><p>${escL(r.description)}</p></div>` : ''}
+    ${fsArLinkHtml(r) ? `<div class="detail-section">${fsArLinkHtml(r)}</div>` : ''}
     ${r.gpxLink ? `<div class="detail-section"><h4>GPX-Link</h4><p><a href="${esc(r.gpxLink)}" target="_blank" rel="noopener noreferrer">${esc(r.gpxLink)}</a></p></div>` : ''}
     ${(r.trackSimplified || (r.manualTrack && r.manualTrack.length)) ? `<div class="detail-section">
       <h4>Karte</h4>
@@ -26113,6 +26123,55 @@ async function fsSacFetchInfo(url){
     return data;
   }catch(e){ return {err: 'fail'}; }
 }
+// Kurze Zusammenfassung der Fakten (Cloud Function sacDetails): {felder: {Schlüssel: {wert, zitat}}, quellen} oder {err}
+var SAC_DETAILS_URL = 'https://europe-west1-firnspur.cloudfunctions.net/sacDetails';
+const FS_SAC_SUM_LABELS = {crux: 'Schlüsselstelle', special: 'Spezielles', ascent: 'Aufstieg', descent: 'Abstieg / Abfahrt',
+  reservation: 'Reservation', preise: 'Preise', bewartung: 'Bewartung', besonderheiten: 'Besonderheiten', winterraum: 'Winterraum'};
+async function fsSacFetchDetails(url){
+  if(!SAC_DETAILS_URL || navigator.onLine === false) return {err: 'offline'};
+  try{
+    await ensureValidAuthToken();
+    const res = await fetch(SAC_DETAILS_URL, {method: 'POST', headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authState.idToken}, body: JSON.stringify({url})});
+    const data = await res.json().catch(()=> null);
+    if(!res.ok || !data) return {err: res.status === 404 ? 'missing' : 'fail', msg: data && data.error};
+    return data;
+  }catch(e){ return {err: 'fail'}; }
+}
+// Angehakte Vorschläge in die Felder einer neuen Tour bzw. Hütte (S = {Schlüssel: Wert})
+function fsSacSumApply(p, S, isHut){
+  if(!S) return;
+  const add = (f, v)=>{ if(v) p[f] = p[f] ? p[f] + '\n' + v : v; };
+  if(!isHut){ ['crux', 'special', 'ascent', 'descent'].forEach(k=> add(k, S[k])); return; }
+  if(S.reservation) add('contact', 'Reservation: ' + S.reservation);
+  if(S.bewartung) add('staffedNote', S.bewartung);
+  if(S.winterraum) add('winterraumNote', S.winterraum);
+  if(S.preise) add('notes', 'Preise: ' + S.preise);
+  if(S.besonderheiten) add('notes', S.besonderheiten);
+}
+// Zustiege der SAC-Hütte als Einträge der Zustiegsliste: Jahreszeit aus der Art, Link zur SAC-Seite,
+// Winter-Zustiege (Skitour) mit der Linie von swisstopo
+async function fsSacHutAccess(I){
+  const list = (I.access || []).filter(r=> r && r.name);
+  return Promise.all(list.map(async (r)=>{
+    const winter = r.kind === 'skitour' || r.kind === 'schneeschuh';
+    const T = /^T\d/.test(r.difficulty || '');
+    const e = {id: uid('ar'), name: r.name, season: winter ? 'winter' : (r.kind === 'wandern' || r.kind === 'hochtour' || r.kind === 'klettern') ? 'sommer' : '',
+      elevation: r.ascent && r.ascent.hm || '', duration: r.ascent ? fsSacDur(r.ascent.time) : '',
+      difficulty: !T && r.difficulty && typeof DIFF_ORDER !== 'undefined' && DIFF_ORDER.indexOf(r.difficulty) >= 0 ? r.difficulty : '',
+      difficultyT: T ? r.difficulty.replace(/[+-]$/, '') : '',
+      description: [r.kind && r.kind !== 'wandern' && FS_SAC_KIND[r.kind] ? FS_SAC_KIND[r.kind][0] : '', r.normal ? 'Normalroute' : '', r.exposition && r.exposition.length ? 'Exposition ' + r.exposition.join(', ') : ''].filter(Boolean).join(' · '),
+      gpxLink: '', link: r.url || '', trackSimplified: null, manualTrack: []};
+    const id = (String(r.url || '').match(/-(\d+)\/?$/) || [])[1];
+    if(r.kind === 'skitour' && id){
+      try{
+        const hit = (await fsSacSwisstopo('/skitouren/' + id)).filter(f=> new RegExp('/skitouren/' + id + '/?$').test(skitourAttrs(f).url))[0];
+        const rs = hit ? fsSacRoutes(hit, skitourAttrs(hit)) : [];
+        if(rs[0] && rs[0].coords.length > 1) e.trackSimplified = simplifyTrackForStorage(rs[0].coords.map(c=> ({lat: c[0], lon: c[1]})), 200).map(q=> [Math.round(q.lat * 1e6) / 1e6, Math.round(q.lon * 1e6) / 1e6]);
+      }catch(err){}
+    }
+    return e;
+  }));
+}
 // swisstopo-Skitouren, deren SAC-Link den Text enthält (z. B. «/1006/» = alle Routen auf dieses Ziel)
 async function fsSacSwisstopo(text){
   try{
@@ -26216,6 +26275,7 @@ async function fsSacImport(raw){
       <div class="fs-sac-imp-cands">${cands.map((f, i)=>{ const a = skitourAttrs(f); return `<label><input type="radio" name="fs-sac-line" value="${i}">${esc(a.route || a.target || 'Route')}${a.difficulty ? ' · ' + esc(a.difficulty) : ''}</label>`; }).join('')}
       <label><input type="radio" name="fs-sac-line" value="-1" checked>Ohne Linie</label></div>` : cands.length === 1 && exact.length ? `<p class="fs-ort-stand">Mit der Linie der Route von swisstopo.</p>` : ''}
     ${dupe ? `<p class="fs-sac-imp-dupe">${fsIconHtml('check')}Schon vorhanden: <button type="button" class="fs-sac-imp-open" data-dupe>${esc(dupe.name)}</button></p>` : ''}
+    ${ok && !I.paid ? `<div class="fs-sac-sum" data-sum></div>` : ''}
     <div class="fs-ort-btns"><a class="btn secondary" href="${esc(L.url)}" target="_blank" rel="noopener">SAC-Seite</a>
       <button type="button" class="btn" data-new>${isHut ? 'Neue Hütte anlegen' : 'Neue Tour anlegen'}</button></div>
     <div data-attach></div>`;
@@ -26233,6 +26293,40 @@ async function fsSacImport(raw){
   };
   body.querySelectorAll('input[name="fs-sac-line"]').forEach(r=> r.addEventListener('change', drawAttach));
   drawAttach();
+  // Zusammenfassung der Beschreibung (und bei Hütten der eigenen Webseite): Vorschläge mit Beleg, angehakte kommen ins Formular
+  const sumBox = body.querySelector('[data-sum]');
+  let sumRows = [];
+  const sumLoad = async ()=>{
+    sumBox.innerHTML = `<p class="fs-ort-stand fs-sac-sum-wait">${isHut ? 'Fasse SAC-Seite und Webseite der Hütte zusammen …' : 'Fasse die Routenbeschreibung zusammen …'}</p>`;
+    const d = await fsSacFetchDetails(L.url);
+    if(!sumBox.isConnected) return;
+    const fl = d && !d.err && d.felder || {};
+    sumRows = Object.keys(FS_SAC_SUM_LABELS).filter(k=> fl[k] && fl[k].wert).map(k=> ({k, v: fl[k].wert, zitat: fl[k].zitat}));
+    if(d.err){
+      sumBox.innerHTML = `<p class="fs-ort-stand">${esc(d.err === 'offline' ? 'Zusammenfassung: ohne Internet nicht möglich.' : d.err === 'missing' ? 'Zusammenfassung: die Function «sacDetails» ist noch nicht hochgeladen.' : (d.msg || 'Zusammenfassung nicht möglich.'))}</p>
+        ${d.err !== 'missing' ? `<button type="button" class="btn secondary" data-sum-go>${fsIconHtml('refresh')}Nochmals versuchen</button>` : ''}`;
+    }else if(!sumRows.length){
+      sumBox.innerHTML = `<p class="fs-ort-stand">${d.paid ? 'Die Beschreibung ist kostenpflichtig – keine Zusammenfassung.' : 'In der Beschreibung stand nichts für die Felder.'}</p>`;
+    }else{
+      const web = (d.quellen && d.quellen.web || [])[0];
+      sumBox.innerHTML = `<p class="fs-ort-lbl">Zusammenfassung – angehakte Felder kommen ins Formular</p>
+        <div class="fs-scan-rows">${sumRows.map((r, i)=> `<label class="fs-scan-row"><input type="checkbox" data-sum-i="${i}" checked>
+          <span><small>${esc(FS_SAC_SUM_LABELS[r.k])}</small><b>${esc(r.v)}</b>${r.zitat ? `<q>${esc(r.zitat)}</q>` : ''}</span></label>`).join('')}</div>
+        <p class="fs-ort-stand">In eigenen Worten aus der SAC-Seite${web ? ` und von <a href="${esc(web)}" target="_blank" rel="noopener">${esc((()=>{ try{ return new URL(web).hostname.replace(/^www\./, ''); }catch(e){ return web; } })())}</a>` : ''} – bitte prüfen.</p>`;
+    }
+    const again = sumBox.querySelector('[data-sum-go]');
+    if(again) again.addEventListener('click', sumLoad);
+  };
+  const sumPick = ()=>{
+    if(!sumBox) return null;
+    const S = {};
+    sumBox.querySelectorAll('input[data-sum-i]').forEach(c=>{ const r = sumRows[+c.getAttribute('data-sum-i')]; if(c.checked && r) S[r.k] = r.v; });
+    return Object.keys(S).length ? S : null;
+  };
+  if(sumBox){
+    if(dupe){ sumBox.innerHTML = `<button type="button" class="btn secondary" data-sum-go>${fsIconHtml('edit')}Beschreibung zusammenfassen</button>`; sumBox.querySelector('[data-sum-go]').addEventListener('click', sumLoad); }
+    else sumLoad();
+  }
   const dupeBtn = body.querySelector('[data-dupe]');
   if(dupeBtn) dupeBtn.addEventListener('click', ()=>{
     closeTopOverlayLayer();
@@ -26240,13 +26334,13 @@ async function fsSacImport(raw){
     else if(typeof openTourDetail === 'function') openTourDetail(dupe.id);
   });
   body.querySelector('[data-new]').addEventListener('click', ()=>{
-    const f = pickLine();
+    const f = pickLine(), S = sumPick();
     ov._saved = true;
     closeTopOverlayLayer();
-    setTimeout(()=> isHut ? fsSacNewHut(I, L) : fsSacNewTour(I, L, f, !!(f && exact.length)), 250);
+    setTimeout(()=> isHut ? fsSacNewHut(I, L, S) : fsSacNewTour(I, L, f, !!(f && exact.length), S), 250);
   });
 }
-function fsSacNewTour(I, L, feature, exact){
+function fsSacNewTour(I, L, feature, exact, S){
   const art = typeof fsTourScanArt === 'function' ? fsTourScanArt() : 'skitour';
   const okVal = (k, v)=>{ const allowed = fsTourScanAllowed(art, k); return v && (!allowed || allowed.indexOf(v) >= 0) ? v : ''; };
   const dp = String(I.difficulty || '').split(/\s*,\s*/);
@@ -26264,6 +26358,7 @@ function fsSacNewTour(I, L, feature, exact){
   if(dp[1]){ const cg = okVal('climbGrade', dp[1]); if(cg) p.climbGrade = cg; }
   if(I.descent && I.descent.time) p.descentDuration = fsSacDur(I.descent.time);
   if(isFinite(+I.lat) && isFinite(+I.lon) && I.lat != null) p.points = [{label: p.name, lat: +I.lat, lon: +I.lon, category: 'gipfel'}];
+  fsSacSumApply(p, S, false);
   const go = ()=>{
     if(feature){
       const a = skitourAttrs(feature), rs = fsSacRoutes(feature, a);
@@ -26286,7 +26381,7 @@ function fsSacNewTour(I, L, feature, exact){
   if(typeof ensureName === 'function') ensureName(go); else go();
   setTimeout(()=>{ try{ if(typeof markModalDirty === 'function') markModalDirty(); }catch(e){} showToast('Aus dem SAC-Tourenportal – bitte prüfen und speichern.'); }, 50);
 }
-function fsSacNewHut(I, L){
+async function fsSacNewHut(I, L, S){
   const p = {name: I.ziel || '', altitude: I.zielHoehe ? String(I.zielHoehe) : '', hutLink: L.url};
   if(isFinite(+I.lat) && isFinite(+I.lon) && I.lat != null){ p.lat = +I.lat; p.lon = +I.lon; p.points = [{label: '', lat: +I.lat, lon: +I.lon}]; }
   if(I.staffed){ p.staffedMonths = I.staffed.full || []; p.staffedMonthsPartial = I.staffed.partial || []; }
@@ -26295,11 +26390,12 @@ function fsSacNewHut(I, L){
   if(I.shelterBeds) p.winterraum = 'Schutzraum: ' + I.shelterBeds + ' Plätze';
   const contact = [I.phone, I.web].filter(Boolean).join('\n');
   if(contact) p.contact = contact;
-  const acc = (I.access || []).map(r=>{
-    const bits = [r.kind && r.kind !== 'wandern' && FS_SAC_KIND[r.kind] ? FS_SAC_KIND[r.kind][0] : '', r.difficulty, fsSacUpTxt('', r.ascent).trim()].filter(Boolean);
-    return '– ' + r.name + (bits.length ? ': ' + bits.join(', ') : '');
-  });
-  if(acc.length) p.approach = 'Zustiege (SAC):\n' + acc.join('\n');
+  if((I.access || []).length){
+    showToast('Zustiege werden übernommen …');
+    const acc = await fsSacHutAccess(I);
+    if(acc.length) p.accessRoutes = acc;
+  }
+  fsSacSumApply(p, S, true);
   const go = ()=>{ state.modal = {type: 'edit-hut', payload: p}; render(); };
   if(typeof ensureName === 'function') ensureName(go); else go();
   setTimeout(()=>{ try{ if(typeof markModalDirty === 'function') markModalDirty(); }catch(e){} showToast('Aus dem SAC-Tourenportal – bitte prüfen und speichern.'); }, 50);

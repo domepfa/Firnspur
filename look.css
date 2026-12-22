@@ -3956,5 +3956,10 @@ html .tabs .fs-kind-chips .tab.active .fs-i{ color:#fff; }
 .fs-sac-imp-dupe{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:6px 0 10px; font-size:14px; }
 .fs-sac-imp-dupe svg{ width:16px; height:16px; color:var(--ok); }
 .fs-sac-imp-open{ background:none; border:0; padding:0; font:inherit; font-weight:700; color:var(--ice-deep); text-decoration:underline; cursor:pointer; }
+.fs-sac-sum{ margin:12px 0 4px; }
+.fs-sac-sum .fs-scan-row b{ font-weight:600; font-size:14.5px; }
+.fs-sac-sum-wait{ opacity:.8; }
+.fs-ar-link{ display:inline-flex; align-items:center; gap:6px; min-height:40px; font-size:14px; font-weight:700; color:var(--ice-deep); text-decoration:underline; }
+.fs-ar-link .fs-i{ width:16px; height:16px; }
 .fs-sac-imp [data-attach]:not(:empty){ margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
 .fs-sac-imp #fs-sac-link, .fs-ort-sheet #fs-sac-link{ width:100%; }
