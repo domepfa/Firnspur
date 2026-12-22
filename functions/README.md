@@ -27,6 +27,12 @@ Vier Cloud Functions in dieser Datei, **alle vier deployt und live** (Node.js 22
   zurück (Leser in `sac.js`, ohne KI und ohne Kosten). Beschreibungen und Bilder werden nicht übernommen,
   kostenpflichtige Routen liefern nur, was ohne Login sichtbar ist. Deployt und live (Dezember 2026);
   ohne Function nimmt die App nur, was swisstopo kennt.
+- `sacDetails` — kurze Zusammenfassung der Fakten in eigenen Worten (Claude, `claude-opus-5-6`, Aufwand niedrig,
+  etwa 2–4 Rappen pro Abruf): Tour → Schlüsselstelle, Spezielles, Aufstieg, Abstieg; Hütte → Reservation, Preise,
+  Bewartung, Besonderheiten, Winterraum, dazu von der eigenen Webseite der Hütte (nur die Adresse von der SAC-Seite,
+  Startseite und bis zu zwei Unterseiten zu Preisen/Reservation/Öffnungszeiten). Je Feld ein kurzer Beleg aus dem Text,
+  die App übernimmt nur Angehaktes. Kostenpflichtige Routen: keine Zusammenfassung. Braucht `ANTHROPIC_API_KEY`;
+  `firebase deploy --only functions:sacDetails`.
 
 Falls künftig eine neue Function dazukommt, zeigt ihr "📷 Foto scannen"-Knopf in der App
 bis zum nächsten Deploy eine Fehlermeldung statt zu funktionieren — das ist erwartet und

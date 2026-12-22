@@ -1,6 +1,7 @@
 // Liest eine öffentliche Seite des SAC-Tourenportals und gibt die Fakten strukturiert zurück:
 // Ziel, Höhe, Route, Schwierigkeit, Zeiten, Höhenmeter; bei Hütten Lage, Öffnungsmonate, Plätze
-// und Zustiege. Beschreibungen und Bilder werden bewusst nicht übernommen (Urheberrecht), nur verlinkt.
+// und Zustiege. Beschreibungen und Bilder werden nicht übernommen (Urheberrecht); sacDescription liefert
+// den Text nur als Grundlage für eine kurze Zusammenfassung der Fakten in eigenen Worten (sacDetails).
 // Kostenpflichtige Routen liefern nur, was ohne Login sichtbar ist (paid: true).
 // Ohne Abhängigkeiten, damit es auch lokal mit den gespeicherten Seiten getestet werden kann.
 
@@ -168,4 +169,66 @@ function sacParsePage(html, meta){
   return out;
 }
 
-module.exports = {sacParseUrl, sacParsePage, sacKind, sacLv95, SAC_HOST};
+// Öffentlicher Beschreibungstext der Seite (Einleitung, Abschnitte der Routenbeschreibung, Zusatzinformationen)
+// als Rohstoff für eine kurze Zusammenfassung in eigenen Worten. Wird nicht unverändert weitergegeben.
+function sacDescription(html){
+  html = String(html || '');
+  const out = [];
+  const intro = html.match(/<div class="m-introduction__copy c-rich-text">([\s\S]*?)<\/div>/);
+  if(intro) out.push(sacText(intro[1]));
+  const lead = html.match(/<div class="m-rich-text">\s*<div class="c-rich-text">((?:(?!<\/div>)[\s\S])*)<\/div>/);
+  if(lead) out.push(sacText(lead[1]));
+  // Routenbeschreibung: Akkordeon mit Titel (m-accordion__button) und Text (m-route-accordion__description)
+  const re = /<a class="m-accordion__button[^"]*"[^>]*>((?:(?!<\/a>)[\s\S])*)<\/a>\s*<div class="m-accordion__body"[^>]*>\s*<div class="m-route-accordion__description[^"]*">((?:(?!<\/div>)[\s\S])*)<\/div>/g;
+  let m;
+  while((m = re.exec(html))){
+    const t = sacText(m[1].replace(/<div[\s\S]*$/, '')), d = sacText(m[2]);
+    if(d) out.push((t ? t + ': ' : '') + d);
+  }
+  // Zusatzinformationen (Text-Einträge, keine Kalender)
+  const re2 = /<dt class="m-info-table__label[^"]*">((?:(?!<\/dt>)[\s\S])*)<\/dt>\s*<dd class="m-info-table__dd">\s*<div class="m-info-table-text__content">([\s\S]*?)<\/div>\s*<\/div>/g;
+  while((m = re2.exec(html))){
+    const t = sacText(m[1]), d = sacText(m[2]);
+    if(d && !/^(Hüttentelefon|Online|Kapazität)/.test(t)) out.push(t + ': ' + d);
+  }
+  // Dienstleistungen der Hütte (Liste)
+  const sv = html.match(/<dt class="m-info-table__label[^"]*">\s*(Dienstleistungen|Services|Servizi)\s*<\/dt>\s*<dd[^>]*>\s*<ul class="m-info-table-service-list__list[^"]*">((?:(?!<\/ul>)[\s\S])*)<\/ul>/);
+  if(sv){
+    const items = (sv[2].match(/<li[\s\S]*?<\/li>/g) || []).map(sacText).filter(Boolean);
+    if(items.length) out.push(sv[1] + ': ' + items.join(', '));
+  }
+  return out.join('\n').slice(0, 15000);
+}
+
+// Hütten-Webseite: nur öffentliche http(s)-Adressen mit Namen (keine IP, kein localhost)
+function sacSafeWebUrl(raw){
+  let u;
+  try{ u = new URL(String(raw || '').trim()); }catch(e){ return null; }
+  if(!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
+  const h = u.hostname.toLowerCase();
+  if(!h.includes('.') || /^[\d.]+$/.test(h) || h.includes(':') || /(^|\.)(localhost|local|internal|lan|home|corp)$/.test(h) || /\.(goog|internal)$/.test(h) || h === 'metadata.google.internal') return null;
+  if(u.port && !/^(80|443)$/.test(u.port)) return null;
+  return u;
+}
+// Sichtbarer Text einer Webseite und Links auf derselben Seite, die nach Preisen, Reservation oder Öffnungszeiten klingen
+const SAC_WEB_KEYS = /preis|tarif|price|prix|prezz|reserv|buch|booking|prenot|öffnung|oeffnung|offen|ouvert|apert|opening|saison|info|übernacht|uebernacht|hütte|huette|cabane|capanna|winterraum/i;
+function sacSiteText(html, baseUrl){
+  html = String(html || '');
+  const base = sacSafeWebUrl(baseUrl);
+  const links = [];
+  const re = /<a\b[^>]*href="([^"#]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  while((m = re.exec(html)) && links.length < 400){
+    let u;
+    try{ u = new URL(m[1].replace(/&amp;/g, '&'), base ? base.href : undefined); }catch(e){ continue; }
+    if(!base || u.hostname !== base.hostname || !/^https?:$/.test(u.protocol)) continue;
+    if(/\.(pdf|jpe?g|png|gif|zip|docx?)$/i.test(u.pathname)) continue;
+    const label = sacText(m[2]).slice(0, 80);
+    if(SAC_WEB_KEYS.test(label + ' ' + u.pathname)) links.push({url: u.href.split('#')[0], label});
+  }
+  const seen = new Set(), uniq = links.filter(l=> !seen.has(l.url) && seen.add(l.url) && l.url !== (base && base.href));
+  const body = html.replace(/<(nav|header|footer)\b[\s\S]*?<\/\1>/gi, ' ');
+  return {text: sacText(body).slice(0, 12000), links: uniq};
+}
+
+module.exports = {sacParseUrl, sacParsePage, sacKind, sacLv95, sacDescription, sacSafeWebUrl, sacSiteText, SAC_HOST};
