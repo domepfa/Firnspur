@@ -12471,10 +12471,12 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       appendBtn.innerHTML = fsIconHtml('plus') + (drawAppend ? ' Weiterzeichnen: an' : ' Weiterzeichnen');
       connectRow.classList.toggle('pend', !!drawFollowPend);
       const hint = connectRow.querySelector('.fs-draw-hint');
+      if(n < 2) drawAtStart = false;
       if(hint) hint.textContent = drawFollowPend ? 'Jetzt die Stelle auf «' + drawFollowPend.L.label + '» antippen, bis zu der die Linie folgen soll.'
-        : 'Tippen: nächster Punkt · Kreis in der Mitte eines Abschnitts ziehen: nur diesen Teil umlenken';
+        : drawAtStart ? 'Tippen verlängert den Anfang · Endpunkt antippen: am Ende weiterzeichnen'
+        : 'Tippen: nächster Punkt · Startpunkt antippen: Anfang verlängern · Kreis in der Mitte ziehen: Teil umlenken';
     };
-    var drawAppend = true, drawFollowPend = null;
+    var drawAppend = true, drawFollowPend = null, drawAtStart = false;
     // Einrasten an anderen Routen ein/aus (Gerät): aus = Punkte setzen sich frei, auch ganz nahe an anderen Linien
     const snapBtn = document.createElement('button');
     snapBtn.type = 'button'; snapBtn.className = 'btn secondary fs-draw-append fs-draw-snap'; snapBtn.style.cssText = 'font-size:12.5px; padding:6px 12px;';
@@ -13153,7 +13155,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       const take = (coords, label)=>{
         pushUndo(); map.closePopup(); drawSync();
         if(!manualTrack.length) manualTrack = [coords[0]];
-        drawSegs.push({mode: 'folgen', label: L.label, coords: coords});
+        drawAddSeg({mode: 'folgen', label: L.label, coords: coords});
         manualTrack = drawJoin(drawSegs);
         if(manualTrackHidden) manualTrackHidden._drawSegs = drawSegs;
         gpxTrackChanged();
@@ -13219,8 +13221,27 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
         wrap.appendChild(gpxBtn('Bis hier behalten', 'secondary', ()=> gpxCutAsk(i, 'bis', k)));
         wrap.appendChild(gpxBtn('Ab hier behalten', 'secondary', ()=> gpxCutAsk(i, 'ab', k)));
       }
+      if(n > 1 && k === 0 && !drawAtStart) wrap.appendChild(gpxBtn('Hier weiterzeichnen (Anfang verlängern)', '', ()=>{ map.closePopup(); drawAtStart = true; drawAppend = true; drawToolsSync(); redrawLine(); showToast('Tippen verlängert jetzt den Anfang.'); }));
+      if(n > 1 && i === n - 1 && drawAtStart) wrap.appendChild(gpxBtn('Am Ende weiterzeichnen', '', ()=>{ map.closePopup(); drawAtStart = false; drawToolsSync(); redrawLine(); showToast('Tippen verlängert jetzt das Ende.'); }));
       if(drawSegs.length > 1 || n <= 2) wrap.appendChild(gpxBtn('Punkt löschen', 'danger', ()=>{ pushUndo(); map.closePopup(); drawDeleteAnchor(k); }));
       return wrap;
+    }
+    // Neuer Abschnitt am aktiven Ende: am Ende anhängen, beim Verlängern des Anfangs vorne (Richtung der Linie bleibt)
+    function drawAddSeg(sg){
+      if(drawAtStart && drawSegs.length){ sg.coords = sg.coords.slice().reverse(); drawSegs.unshift(sg); return 0; }
+      drawSegs.push(sg); return drawSegs.length - 1;
+    }
+    // Eingerastet: kein Fenster mehr, nur ein kleiner Knopf «Der Route folgen» für ein paar Sekunden
+    function drawSnapChip(snap, first){
+      const old = document.querySelector('.fs-snap-chip'); if(old) old.remove();
+      const el = document.createElement('div');
+      el.className = 'fs-snap-chip'; el.setAttribute('role', 'status');
+      const t = document.createElement('span'); t.textContent = 'Eingerastet'; t.title = snap.L.label;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn secondary'; b.textContent = 'Der Route folgen';
+      b.addEventListener('click', (e)=>{ e.stopPropagation(); el.remove(); drawFollowAsk(snap, first); });
+      el.append(t, b);
+      document.body.appendChild(el);
+      setTimeout(()=> el.remove(), 6000);
     }
     function gpxVertexMenu(i){
       const wrap = document.createElement('div');
@@ -13400,7 +13421,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       if(anchors.length > 300) return;
       anchors.forEach((i, k)=>{
         const pt = manualTrack[i];
-        const marker = FL.marker(pt, {icon: FL.divIcon({className: 'gpx-edit-vertex-icon', html: '<div class="fs-gpx-v"><i></i></div>', iconSize: [44,44], iconAnchor: [22,22]}), draggable: true}).addTo(lineLayer);
+        const marker = FL.marker(pt, {icon: FL.divIcon({className: 'gpx-edit-vertex-icon', html: '<div class="fs-gpx-v' + ((drawAtStart ? k === 0 : k === anchors.length - 1) && anchors.length > 1 ? ' fs-draw-active' : '') + '"><i></i></div>', iconSize: [44,44], iconAnchor: [22,22]}), draggable: true}).addTo(lineLayer);
         marker.on('dragstart', ()=>{ pushUndo(); const el = marker.getElement(); if(el) el.classList.add('fs-gpx-drag'); });
         marker.on('dragend', ()=> drawMoveAnchor(k, marker.getLatLng()));
         const menu = (e)=>{ FL.DomEvent.stopPropagation(e); if(e.originalEvent) FL.DomEvent.preventDefault(e.originalEvent); FL.popup().setLatLng(pt).setContent(drawAnchorMenu(i, k)).openOn(map); };
@@ -13756,6 +13777,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       if(typeof redrawLine === 'function') redrawLine();
     }
     drawAppend = true; // wie bisher: Tippen setzt immer den nächsten Punkt
+    drawAtStart = false;
     setMode(mode); // Zustieg startet in «Linie», sonst «Punkt»
     drawToolsSync();
     if(edNext.gpx && gpxTrack){ enterGpxEdit(); updateGpxReplaceBtn(); redrawLine(); renderRouteMeta(); } // Stift am GPX-Track: gleich diesen bearbeiten
@@ -13929,7 +13951,7 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       const part = j2 > j1 ? C.slice(j1, j2 + 1) : C.slice(j2, j1 + 1).reverse();
       pushUndo(); drawSync();
       if(!manualTrack.length) manualTrack = [part[0]];
-      drawSegs.push({mode: 'folgen', label: pd.L.label, coords: part});
+      drawAddSeg({mode: 'folgen', label: pd.L.label, coords: part});
       manualTrack = drawJoin(drawSegs);
       if(manualTrackHidden) manualTrackHidden._drawSegs = drawSegs;
       gpxTrackChanged();
@@ -13941,19 +13963,20 @@ function renderPointsEditorMap(containerId, hiddenInputId, listContainerId, manu
       if(drawFollowPend){ drawFollowTo(lat, lon); return; }
       const snap = drawSnapFind(lat, lon);
       if(snap){ lat = snap.L.coords[snap.j][0]; lon = snap.L.coords[snap.j][1]; }
-      if(snap) setTimeout(()=> drawFollowAsk(snap, !manualTrack.length), drawConnect === 'gerade' || !manualTrack.length ? 50 : 50);
+      if(snap){ const first = !manualTrack.length; setTimeout(()=> drawSnapChip(snap, first), 50); }
       pushUndo();
       drawSync();
+      const atStart = drawAtStart && manualTrack.length > 1 && drawSegs.length;
+      const endPt = atStart ? manualTrack[0] : manualTrack[manualTrack.length - 1];
       if(manualTrack.length && drawConnect !== 'gerade'){
-        const a = manualTrack[manualTrack.length - 1];
-        drawSegs.push({mode: drawConnect, coords: [a, [lat, lon]]});
+        const k = drawAddSeg({mode: drawConnect, coords: [endPt, [lat, lon]]});
         manualTrack = drawJoin(drawSegs);
         redrawLine();
-        drawRecompute([drawSegs.length - 1]);
+        drawRecompute([k]);
         return;
       }
-      if(manualTrack.length) drawSegs.push({mode: 'gerade', coords: [manualTrack[manualTrack.length - 1], [lat, lon]]});
-      manualTrack.push([lat, lon]);
+      if(manualTrack.length) drawAddSeg({mode: 'gerade', coords: [endPt, [lat, lon]]});
+      if(atStart) manualTrack.unshift([lat, lon]); else manualTrack.push([lat, lon]);
       if(manualTrackHidden) manualTrackHidden._drawSegs = drawSegs;
       setLastRouteStats(null);
       routeStatsEl.style.display = 'none';

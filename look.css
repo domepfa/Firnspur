@@ -2649,6 +2649,7 @@ html.fs-mapmode .fs-tour-map{ top:0; }
    ===================================================================== */
 .fs-gpx-v{ width:44px; height:44px; display:flex; align-items:center; justify-content:center; cursor:grab; touch-action:none; }
 .fs-gpx-v i{ display:block; width:14px; height:14px; border-radius:50%; background:#E8384F; border:2.5px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.45); transition:transform .12s; }
+.fs-gpx-v.fs-draw-active i{ width:20px; height:20px; box-shadow:0 0 0 4px var(--ice-deep), 0 1px 4px rgba(0,0,0,.45); }
 .fs-gpx-drag .fs-gpx-v i, .fs-gpx-v:active i{ transform:scale(1.6); }
 .fs-gpx-menu{ display:grid; gap:6px; min-width:210px; }
 .fs-gpx-menu p{ margin:0 0 2px; font-size:13px; font-weight:700; color:var(--ink-soft); }
@@ -3963,3 +3964,9 @@ html .tabs .fs-kind-chips .tab.active .fs-i{ color:#fff; }
 .fs-ar-link .fs-i{ width:16px; height:16px; }
 .fs-sac-imp [data-attach]:not(:empty){ margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
 .fs-sac-imp #fs-sac-link, .fs-ort-sheet #fs-sac-link{ width:100%; }
+
+/* ===== Zeichnen: eingerastet (drawSnapChip) ===== */
+.fs-snap-chip{ position:fixed; left:50%; transform:translateX(-50%); z-index:100000; top:calc(env(safe-area-inset-top, 0px) + 84px); background:var(--ink); color:var(--paper); border-radius:14px; box-shadow:var(--shadow-lg); font-weight:600; display:flex; align-items:center; gap:10px; padding:8px 8px 8px 14px; max-width:calc(100vw - 32px); }
+.fs-snap-chip span{ font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+html.fs-dark .fs-snap-chip{ background:var(--paper-2); color:var(--ink); }
+.fs-snap-chip .btn{ min-height:40px; padding:6px 12px; font-size:13.5px; flex:none; }
