@@ -313,3 +313,27 @@ exports.scanTour = onRequest(
     }
   }
 );
+
+// SAC-Tourenportal: öffentliche Seite lesen und die Fakten strukturiert zurückgeben (siehe sac.js).
+// Nur Links auf www.sac-cas.ch, nur für die angemeldete App; kostenpflichtige Inhalte werden nicht umgangen.
+const { sacParseUrl, sacParsePage } = require('./sac');
+exports.sacInfo = onRequest(
+  { cors: true, region: 'europe-west1', memory: '256MiB', timeoutSeconds: 30 },
+  async (req, res) => {
+    if (req.method !== 'POST') { res.status(405).json({ error: 'Nur POST erlaubt.' }); return; }
+    if (!(await requireAppAuth(req))) { res.status(401).json({ error: 'Nicht angemeldet.' }); return; }
+    const meta = sacParseUrl((req.body || {}).url);
+    if (!meta) { res.status(400).json({ error: 'Kein Link aus dem SAC-Tourenportal.' }); return; }
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      const r = await fetch(meta.url, { signal: ctrl.signal, redirect: 'follow', headers: { 'Accept': 'text/html', 'Accept-Language': meta.lang } });
+      clearTimeout(timer);
+      if (!r.ok) { res.status(502).json({ error: 'SAC-Seite nicht erreichbar (' + r.status + ').' }); return; }
+      const html = (await r.text()).slice(0, 3000000);
+      res.json(sacParsePage(html, meta));
+    } catch (e) {
+      res.status(502).json({ error: 'SAC-Seite konnte nicht gelesen werden.' });
+    }
+  }
+);

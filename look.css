@@ -3943,3 +3943,18 @@ html .tabs .fs-kind-chips .tab.active .fs-i{ color:#fff; }
 .fs-yb-card span{ flex:1; display:flex; flex-direction:column; min-width:0; }
 .fs-yb-card b{ font-size:16px; } .fs-yb-card small{ font-size:13px; color:var(--ink-soft); }
 .fs-yb-card em{ font-style:normal; font-weight:800; font-size:13.5px; color:var(--accent-ink); white-space:nowrap; }
+
+/* ===== Aus dem SAC-Tourenportal (fsSacImport) ===== */
+.fs-sac-imp-kind{ display:flex; align-items:center; gap:6px; margin:4px 0 0; font-size:12.5px; font-weight:700; color:var(--ice-deep); text-transform:uppercase; letter-spacing:.04em; }
+.fs-sac-imp-kind svg{ width:16px; height:16px; }
+.fs-sac-imp .fs-td-h small{ font-family:var(--font-ui); font-size:15px; color:var(--ink-soft); font-weight:600; }
+.fs-sac-imp-route{ margin:2px 0 8px; font-size:14px; color:var(--ink-soft); }
+.fs-sac-imp-rows{ list-style:none; margin:0 0 10px; padding:10px 12px; border-radius:var(--radius); background:var(--ice-light); display:flex; flex-direction:column; gap:4px; font-size:14px; }
+.fs-sac-imp-cands{ display:flex; flex-direction:column; gap:6px; margin:6px 0 10px; }
+.fs-sac-imp-cands label{ display:flex; align-items:center; gap:10px; min-height:44px; padding:0 12px; border:1px solid var(--line); border-radius:var(--radius); font-size:14px; }
+.fs-sac-imp-cands input{ width:20px; height:20px; margin:0; accent-color:var(--ice-deep); }
+.fs-sac-imp-dupe{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:6px 0 10px; font-size:14px; }
+.fs-sac-imp-dupe svg{ width:16px; height:16px; color:var(--ok); }
+.fs-sac-imp-open{ background:none; border:0; padding:0; font:inherit; font-weight:700; color:var(--ice-deep); text-decoration:underline; cursor:pointer; }
+.fs-sac-imp [data-attach]:not(:empty){ margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+.fs-sac-imp #fs-sac-link, .fs-ort-sheet #fs-sac-link{ width:100%; }
