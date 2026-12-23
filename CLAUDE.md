@@ -152,6 +152,8 @@ aus anderen Apps übernehmen.
   oder löschen; Feld `routeAreas` [{id, kind: avoid|prefer, poly, note}] der Tour, sichtbar nur im Editor (blass, im Reiter kräftig),
   nicht auf der Tour-Karte. Die Skispur-Rechnung gewichtet je Rasterzelle (`fsAreaMul`: meiden ×12, bevorzugen ×0.55);
   «Skispur neu rechnen» (`drawAreasRecalc`). Ziehen von Kartenpunkten mit eigener Zeigerverfolgung (FL-Marker, Pointer Capture).
+  Zustiege der Hütten auf der Startkarte (`fsHomeAccessSync`, Ebenen `fs-home-access(-case)` unter den Touren): gleich kräftig mit weissem Rand, gestrichelt,
+  Winter `--access-winter`, Sommer `--access-summer`; Skitour ohne Sommer-, Wandern ohne Winterzustiege; am Schalter «Tour-Routen»; antippen öffnet die Hütte (Touren gehen vor).
   Tour-Routen auf der Startkarte kräftig mit weissem Rand (`fs-home-routes-case`); Ebene an = in jeder Ansicht sichtbar (Touren: die der Liste, sonst alle;
   Linie antippen öffnet dort die Tour). Eigene Touren gehen beim Antippen vor (`fsHomeOwnRouteHit`, 22 px; SAC-/Info-Klicks warten), mehrere übereinander = kleine Auswahl
   (`fs-own-pick`); ist eine Tour offen, öffnet die Linie einer anderen Tour direkt diese (`fsHomeOpenOther`); SAC-Skitouren daneben blasser (`ov-skitouren` Deckkraft 0.55, entsättigt).
