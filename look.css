@@ -30,6 +30,7 @@
   --disc-ski:#1E6AA0; --disc-hoch:#4E5A9C; --disc-klet:#9A5418; --disc-wand:#3D7A4E;
   --wx-sun:#E0A100; --wx-partly:#C08A1E; --wx-rain:#2B7BD6; --wx-storm:#5A4CC4; --wx-snow:#3FA3DE; --wx-cloud:#6B7A84;
   --risk-hi:#C8102E; --risk-mid:#D97706; --risk-lo:#2F8A4E; --risk-na:#7A8A94; /* Lawinenrisiko der Routen (Karte, Liste) */
+  --access-winter:#2F78B0; --access-summer:#3E8452; /* Zustiege der Hütten auf der Startkarte */
   --slope-1:#F2E50A; --slope-2:#F46F24; --slope-3:#DE055B; --slope-4:#C889BB; --slope-5:#4B4B4B;
   --shadow:0 1px 2px rgba(15,30,39,.05), 0 8px 24px rgba(15,30,39,.06);
   --shadow-lg:0 12px 36px rgba(15,30,39,.16);

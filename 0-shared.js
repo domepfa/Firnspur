@@ -2201,8 +2201,9 @@ function fsHomeTourLines(t){
 function fsHomeOwnRouteHit(map, pt){
   if(!map || map !== fsHomeMap || !map.getLayer('fs-home-routes') || !fsmOverlayOn(map, 'tourrouten') || fsPlanner || fsCtxOwner === 'edit') return '';
   const r = 22, box = [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]];
-  const hits = map.queryRenderedFeatures(box, {layers: ['fs-home-route-sel', 'fs-home-routes', 'fs-home-routes-dash'].filter(l=> map.getLayer(l))});
-  return (hits.length && hits[0].properties && hits[0].properties.id) || '';
+  const hits = map.queryRenderedFeatures(box, {layers: ['fs-home-route-sel', 'fs-home-routes', 'fs-home-routes-dash', 'fs-home-access'].filter(l=> map.getLayer(l))});
+  const ids = hits.map(h=> h.properties && h.properties.id).filter(Boolean);
+  return ids.find(x=> x.indexOf('hut:') !== 0) || ids[0] || '';
 }
 // Eine Tour ist offen und man tippt die Linie einer anderen eigenen Tour an: gleich diese Tour öffnen
 // (sonst würde nur die Linie markiert und unten bliebe die alte Tour stehen)
@@ -2217,7 +2218,35 @@ function fsHomeOpenOther(id){
 function fsHomeOwnRouteIds(map, pt){
   const r = 22, box = [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]];
   const hits = map.queryRenderedFeatures(box, {layers: ['fs-home-route-sel', 'fs-home-routes', 'fs-home-routes-dash'].filter(l=> map.getLayer(l))});
-  return [...new Set(hits.map(h=> h.properties && h.properties.id).filter(Boolean))];
+  return [...new Set(hits.map(h=> h.properties && h.properties.id).filter(x=> x && x.indexOf('hut:') !== 0))];
+}
+/* Zustiege der Hütten auf der Startkarte (wie Tour-Routen, gestrichelt; Winter/Sommer in eigener Farbe). Skitour: Winter und
+   ohne Jahreszeit, Wandern: Sommer und ohne; am Schalter «Tour-Routen». Antippen öffnet die Hütte. */
+function fsHomeAccessSync(map, on){
+  const app = fsAppKey(), keep = r=> app === 'firnspur' ? r.season !== 'sommer' : app === 'wandern' ? r.season !== 'winter' : true;
+  const huts = on ? (state.huts || []).filter(h=> h && !h.deletedAt) : [];
+  const toLL = q=> Array.isArray(q) ? [+q[1], +q[0]] : [+(q.lon != null ? q.lon : q.lng), +q.lat];
+  const features = [];
+  huts.forEach(h=> (h.accessRoutes || []).forEach(r=>{
+    if(!r || !keep(r)) return;
+    const c = (fsRouteCoords(r) || []).map(toLL).filter(q=> isFinite(q[0]) && isFinite(q[1]));
+    if(c.length > 1) features.push({type:'Feature', properties:{id: 'hut:' + h.id, season: r.season || ''}, geometry:{type:'LineString', coordinates: c}});
+  }));
+  const key = app + ':' + features.map(f=> f.properties.id + f.geometry.coordinates.length).join(',');
+  if(!map.getSource('fs-home-access')){
+    map.addSource('fs-home-access', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
+    const css = getComputedStyle(document.documentElement), v = (n, fb)=> css.getPropertyValue(n).trim() || fb;
+    const col = ['match', ['get', 'season'], 'sommer', v('--access-summer', '#3E8452'), v('--access-winter', '#2F78B0')];
+    const before = map.getLayer('fs-home-routes-case') ? 'fs-home-routes-case' : undefined; // Touren bleiben obenauf
+    map.addLayer({id:'fs-home-access-case', type:'line', source:'fs-home-access', minzoom: FS_HOME_ROUTE_MINZOOM,
+      layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color':'#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 15, 8], 'line-opacity': 0.85}}, before);
+    map.addLayer({id:'fs-home-access', type:'line', source:'fs-home-access', minzoom: FS_HOME_ROUTE_MINZOOM,
+      layout:{'line-cap':'butt', 'line-join':'round'}, paint:{'line-color': col, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 5], 'line-opacity': 0.95, 'line-dasharray': [1.2, 0.9]}}, before);
+    map._fsAccessKey = null;
+  }
+  if(map._fsAccessKey === key) return;
+  map._fsAccessKey = key;
+  map.getSource('fs-home-access').setData({type:'FeatureCollection', features});
 }
 function fsHomeRoutesSync(){
   const map = fsHomeMap;
@@ -2233,6 +2262,7 @@ function fsHomeRoutesSync(){
   // Lawinenrisiko je Tour (nur mit Bulletin, sonst leer)
   const risk = new Map();
   if(on && fsmOverlayOn(map, 'tourrisiko') && typeof fsTourRisk === 'function') ids.forEach(id=>{ const t = tById.get(id); if(!t) return; try{ const b = fsTourBulNow(t), r = b && fsTourRisk(t, b); if(r) risk.set(id, r.lvl); }catch(e){} });
+  try{ fsHomeAccessSync(map, on); }catch(e){}
   const key = ids.map(id=>{ const t = tById.get(id); return id + ':' + (t ? (t.updatedAt || '') + ':' + fsTourRoutes(t).map(r=> (r.coords || []).length).join('.') : '') + ':' + (risk.get(id) || ''); }).join(',');
   if(!map.getSource('fs-home-routes')){
     map.addSource('fs-home-routes', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
@@ -2263,6 +2293,14 @@ function fsHomeRoutesSync(){
       if(tg && tg.closest && tg.closest('.fs-home-pin, .fs-home-tpt, .fs-home-clu')) return;
       const id = fsHomeOwnRouteHit(map, e.point);
       if(!id) return;
+      if(id.indexOf('hut:') === 0){
+        if(e.originalEvent) e.originalEvent._fsmHandled = true;
+        if(map._fsHutTap && Date.now() - map._fsHutTap < 400) return; // preclick + click
+        map._fsHutTap = Date.now();
+        const c = fsHomeEl && fsHomeEl.querySelector('.fs-home-card'); if(c) c.hidden = true;
+        if(typeof openHutDetail === 'function') openHutDetail(id.slice(4));
+        return;
+      }
       const ids = fsHomeOwnRouteIds(map, e.point);
       if(ids.length > 1){
         // Mehrere eigene Touren an dieser Stelle: kurz wählen
