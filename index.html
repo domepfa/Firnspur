@@ -7497,10 +7497,7 @@ function hutDetailHtml__fix(id){
     ${h.contact ? `<div class="detail-section"><h4>Kontakt</h4><p>${escL(h.contact)}</p></div>` : ''}
     ${h.notes ? `<div class="detail-section"><h4>Notizen</h4><p>${escL(h.notes)}</p></div>` : ''}
 
-    <div class="detail-section">
-      <h4>Touren ab dieser Hütte (${linked.length})</h4>
-      ${linked.length ? `<div class="grid" style="margin-top:6px;">${linked.map(tourCardHtml).join('')}</div>` : `<p style="font-size:13.5px; color:var(--ink-soft);">Noch keine Tour mit dieser Hütte verknüpft. Beim Anlegen oder Bearbeiten einer Tour kann die Hütte als Zustieg ausgewählt werden.</p>`}
-    </div>
+    ${fsHutToursHtml(h)}
 
     <div class="detail-section">
       <h4>Erledigt (${(h.completions||[]).length})</h4>

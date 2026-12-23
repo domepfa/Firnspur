@@ -4000,3 +4000,14 @@ html.fs-dark .fs-snap-chip{ background:var(--paper-2); color:var(--ink); }
 .fs-stb-mkt{ font:700 19px var(--font-ui); fill:var(--ink); paint-order:stroke; stroke:var(--paper); stroke-width:4px; }
 .fs-stb-read{ margin:0; font-size:13.5px; color:var(--ink-soft); min-height:20px; }
 .fs-stb-read b{ color:var(--ink); }
+
+/* ===== Hütte: Touren ab hier (fsHutToursHtml) ===== */
+.fs-hut-sub{ margin:8px 0 6px; font-size:13.5px; color:var(--ink-soft); }
+.fs-hut-sach{ margin-top:16px; font-weight:700; color:var(--ink); }
+.fs-hut-sac-list{ display:grid; gap:8px; }
+.fs-hut-sac-row{ display:flex; align-items:center; gap:10px; padding:10px 10px 10px 14px; border:1px solid var(--line); border-radius:14px; background:var(--paper); }
+.fs-hut-sac-t{ flex:1; min-width:0; display:grid; gap:2px; }
+.fs-hut-sac-t b{ font-size:15px; color:var(--ink); }
+.fs-hut-sac-t small{ font-weight:600; color:var(--ink-soft); }
+.fs-hut-sac-t span{ font-size:13px; color:var(--ink-soft); }
+.fs-hut-sac-row .btn{ flex:none; min-height:44px; padding:8px 14px; font-size:14px; }
