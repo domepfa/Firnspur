@@ -189,6 +189,9 @@ aus anderen Apps übernehmen.
   dann ohne deren Zeit/Hm). Blatt mit «Schon vorhanden» (gleiche Nummer im Link), «Neue Tour/Hütte anlegen» (`fsSacNewTour`/`fsSacNewHut`: Formular vorausgefüllt,
   Zustiege als Einträge der Zustiegsliste `fsSacHutAccess`: Sommer/Winter aus der Art, Feld `link` zur SAC-Seite «Auf der SAC-Seite ansehen» `fsArLinkHtml`, Skitour-Zustiege mit Linie von swisstopo), mit Linie auch «Zu einer Tour in der Nähe». Beschreibung/Bilder nur verlinkt, kostenpflichtige Inhalte nicht umgangen;
   ohne Function nur, was swisstopo kennt. Zusammenfassung (Cloud Function `sacDetails`, `fsSacFetchDetails`): beim Öffnen des Blatts (bei «Schon vorhanden» per Knopf) Vorschläge in eigenen Worten mit Beleg und Haken (`FS_SAC_SUM_LABELS`); Tour → `crux`/`special`/`ascent`/`descent`, Hütte → Reservation in `contact`, Bewartung `staffedNote`, Winterraum `winterraumNote`, Preise/Besonderheiten in `notes` (`fsSacSumApply`), Hütten-Webseite nur über die Adresse der SAC-Seite.
+- Hütte «Touren ab hier» (`fsHutToursHtml`, beide Hütten-Ansichten): verknüpfte Touren (`hutId`), eigene Touren mit Routen-Anfang/-Ende bis 600 m
+  bei der Hütte (`fsHutNearTours`, `FS_HUT_NEAR`, Standort = erster Punkt `fsHutPt`), in der Skitour-App SAC-Skitouren von swisstopo, die bei der Hütte
+  vorbeiführen (`fsHutSacLoad`: identify um den Standort); «Als Tour anlegen» = `openAddTourFromSkitour(…, {hutId})`, gleiche SAC-Nummer im Link = «Öffnen».
 - SAC-Skitour/Wanderroute auf der Startkarte antippen → «Zu einer Tour in der Nähe» (`fsTrackAttachUi`): Touren nach Abstand zur Linie
   (bis 15 km mit Abstand, sonst «Weiter weg» alphabetisch), nächste vorgewählt. Ersetzt nie: ohne Linie wird es die Route, sonst eine
   weitere Route (SAC als Aufstieg); ersetzen nur im Tourformular.

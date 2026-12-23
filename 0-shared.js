@@ -11506,7 +11506,7 @@ function buildSkitourPopupContent(featureOrList, opts){
 // Legt aus einer SAC-Route der swisstopo-Ebene eine neue Skitour an: Formular mit Ziel, Route,
 // Schwierigkeit, Höhe, SAC-Link und Track vorbefüllt; die GPX-Datei wird beim Speichern mit
 // abgelegt (siehe _fsPendingGpx in submitTourForm). Vorher die grosse Karte schliessen.
-function openAddTourFromSkitour(info, coords, routes){
+function openAddTourFromSkitour(info, coords, routes, extra){
   let simplified = coords;
   try{
     simplified = simplifyTrackForStorage(coords.map(c=>({lat:c[0], lon:c[1]})), 200)
@@ -11528,6 +11528,7 @@ function openAddTourFromSkitour(info, coords, routes){
       trackSimplified: (()=>{ try{ return simplifyTrackForStorage(r.coords.map(c=>({lat:c[0], lon:c[1]})), 200).map(p=>[Math.round(p.lat*1e6)/1e6, Math.round(p.lon*1e6)/1e6]); }catch(e){ return r.coords; } })()})),
     _fsPendingGpx: { coords, name: (info.target || 'Skitour') + (info.route ? ' – ' + info.route : '') }
   };
+  if(extra) Object.assign(payload, extra);
   const open = ()=>{ state.modal = {type:'edit-tour', payload}; render(); };
   if(typeof ensureName === 'function') ensureName(open); else open();
 }
@@ -26078,6 +26079,84 @@ function fsShowContextMap(t){
    area: {key, name, tours:[Tour], huts:[Hütte], spots:[{lat, lon, label, open:()=>{}}], points:[Punkte des Gebiets]}
    Jede Tour hat eine eigene Farbe; ihr Schild auf der Karte antippen öffnet die Tour. */
 // Hütte: dieselbe Karte hinter dem Blatt wie bei Gebiet/Tour (Hütte, ihre Punkte, Zustiege, Touren ab der Hütte)
+/* ===== Hütte: Touren ab hier =====
+   Verknüpfte Touren (hutId), eigene Touren, deren Route bei der Hütte beginnt oder endet (bis FS_HUT_NEAR m), und in der
+   Skitour-App die SAC-Skitouren von swisstopo, die bei der Hütte vorbeiführen (identify um den Standort). Jede SAC-Route
+   lässt sich als Tour anlegen (Formular vorausgefüllt, mit Hütte); vorhandene (gleiche SAC-Nummer im Link) öffnen die Tour. */
+const FS_HUT_NEAR = 600;
+const fsHutSacCache = new Map();
+function fsHutPt(h){ const p = h && (h.points || []).find(q=> q && isFinite(q.lat) && isFinite(q.lon)); return p ? {lat: +p.lat, lon: +p.lon} : null; }
+function fsHutNearTours(h){
+  const P = fsHutPt(h);
+  if(!P) return [];
+  return (state.tours || []).filter(t=> t && !t.deletedAt && t.hutId !== h.id && fsTourRoutes(t).some(r=>{
+    const c = r.coords || [], a = c[0], b = c[c.length - 1], ll = q=> Array.isArray(q) ? [+q[0], +q[1]] : [+q.lat, +(q.lon != null ? q.lon : q.lng)];
+    return [a, b].some(q=> q && fsGeoDist(P.lat, P.lon, ...ll(q)) <= FS_HUT_NEAR);
+  }));
+}
+function fsSacNoOf(u){ const m = String(u || '').match(/(\d{3,})\/?(?:[?#].*)?$/); return m ? m[1] : ''; }
+function fsHutToursHtml(h){
+  const linked = (state.tours || []).filter(t=> t && t.hutId === h.id), near = fsHutNearTours(h);
+  const sac = fsAppKey() === 'firnspur' && fsHutPt(h);
+  if(sac) setTimeout(()=> fsHutSacLoad(h), 0);
+  const n = linked.length + near.length;
+  return `<div class="detail-section">
+      <h4>Touren ab hier${n ? ` (${n})` : ''}</h4>
+      ${linked.length ? `<div class="grid" style="margin-top:6px;">${linked.map(tourCardHtml).join('')}</div>` : ''}
+      ${near.length ? `<p class="fs-hut-sub">Eigene Touren, die bei der Hütte beginnen</p><div class="grid">${near.map(tourCardHtml).join('')}</div>` : ''}
+      ${!n ? '<p class="fs-hut-sub">Noch keine eigene Tour ab dieser Hütte. Beim Anlegen einer Tour kann die Hütte als Zustieg gewählt werden.</p>' : ''}
+      ${sac ? `<div class="fs-hut-sac" data-hut-sac="${esc(h.id)}">${fsHutSacInner(h)}</div>` : ''}
+    </div>`;
+}
+function fsHutSacInner(h){
+  const r = fsHutSacCache.get(h.id);
+  if(!r) return '<p class="fs-hut-sub">SAC-Skitouren ab der Hütte werden gesucht …</p>';
+  if(r.err) return `<p class="fs-hut-sub">${esc(r.err)}</p>`;
+  if(!r.list.length) return '<p class="fs-hut-sub">swisstopo kennt keine SAC-Skitour, die bei dieser Hütte vorbeiführt.</p>';
+  const own = {};
+  (state.tours || []).forEach(t=>{ const no = fsSacNoOf(t.tourLink); if(no) own[no] = t; });
+  return `<p class="fs-hut-sub fs-hut-sach">SAC-Skitouren ab der Hütte (swisstopo)</p>
+    <div class="fs-hut-sac-list">${r.list.map((x, i)=>{
+      const a = x.a, t = own[fsSacNoOf(a.url)];
+      const meta = [a.route, a.difficulty, a.time ? fsSacDuration(a.time) + ' h' : '', a.ascentHm ? '↑ ' + a.ascentHm + ' m' : ''].filter(Boolean).join(' · ');
+      return `<div class="fs-hut-sac-row"><div class="fs-hut-sac-t"><b>${esc((a.target || 'Skitour').replace(/\s+(CAS|SAC)$/, ''))}${a.altitude ? ` <small>${esc(a.altitude)} m</small>` : ''}</b><span>${esc(meta)}</span></div>
+        ${t ? `<button type="button" class="btn secondary" data-hut-sac-open="${esc(t.id)}">Öffnen</button>` : `<button type="button" class="btn" data-hut-sac-new="${i}">Als Tour anlegen</button>`}</div>`;
+    }).join('')}</div>`;
+}
+function fsHutSacPaint(id){
+  const h = (state.huts || []).find(x=> x.id === id);
+  if(h) document.querySelectorAll('[data-hut-sac="' + CSS.escape(id) + '"]').forEach(el=> el.innerHTML = fsHutSacInner(h));
+}
+async function fsHutSacLoad(h){
+  const P = fsHutPt(h), key = h.id;
+  if(!P || fsHutSacCache.has(key)) return;
+  if(navigator.onLine === false){ fsHutSacCache.set(key, {err: 'Ohne Netz – SAC-Skitouren erst mit Internet.'}); fsHutSacPaint(key); return; }
+  fsHutSacCache.set(key, null); fsHutSacCache.delete(key);
+  const d = 0.012, px = 240, mpp = d * 2 * 111320 * Math.cos(P.lat * Math.PI / 180) / px;
+  const feats = await identifySkitourAt(null, {lat: P.lat, lng: P.lon}, {extent: [P.lon - d, P.lat - d * 0.68, P.lon + d, P.lat + d * 0.68], size: [px, px], tol: Math.round(FS_HUT_NEAR / mpp)}).catch(()=> null);
+  const list = [];
+  (feats || []).forEach(f=>{
+    const a = skitourAttrs(f);
+    if(!a.target && !a.url) return;
+    const routes = fsSacRoutes(f, a);
+    if(!routes.length || !routes[0].coords || routes[0].coords.length < 2) return;
+    list.push({a, routes});
+  });
+  list.sort((x, y)=> (+y.a.altitude || 0) - (+x.a.altitude || 0));
+  fsHutSacCache.set(key, feats === null ? {err: 'SAC-Skitouren nicht erreichbar.'} : {list});
+  fsHutSacPaint(key);
+}
+document.addEventListener('click', (ev)=>{
+  const box = ev.target.closest && ev.target.closest('[data-hut-sac]');
+  if(!box) return;
+  const id = box.getAttribute('data-hut-sac'), o = ev.target.closest('[data-hut-sac-open]'), nb = ev.target.closest('[data-hut-sac-new]');
+  if(o){ ev.stopPropagation(); openTourDetail(o.getAttribute('data-hut-sac-open')); return; }
+  if(nb){
+    ev.stopPropagation();
+    const r = fsHutSacCache.get(id), x = r && r.list && r.list[+nb.getAttribute('data-hut-sac-new')];
+    if(x) openAddTourFromSkitour(x.a, x.routes[0].coords, x.routes, {hutId: id});
+  }
+}, true);
 function fsHutArea(h){
   if(!h) return null;
   if(typeof migrateHutAccessRoutes === 'function') migrateHutAccessRoutes(h);
