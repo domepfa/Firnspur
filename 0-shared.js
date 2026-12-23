@@ -23875,9 +23875,9 @@ function fsRcSummaryHtml(m){
 }
 // Höhenprofil: Linie farbig, wo der Hang steiler als 30° ist; darunter die Bänder Steilheit und Bulletin.
 // big: Vollansicht mit Strecken-Marken, Beschriftung der Bänder und Lauf-Strich zum Antippen.
-function fsRcProfileSvg(m, big){
+function fsRcProfileSvg(m, big, marks){
   const {pts, total, step} = m.res, fmtM = fsRcFmtM, fmtE = fsRcFmtE;
-  const W = 600, top = big ? 22 : 14, chartH = big ? 190 : 120;
+  const W = 600, top = big ? 22 : (marks && marks.length ? 36 : 14), chartH = big ? 190 : (marks && marks.length ? 150 : 120);
   const b1 = top + chartH + (big ? 62 : 14), b2 = b1 + (big ? 60 : 22), bh = big ? 22 : 16;
   const H = (m.showCrit ? b2 : b1) + bh + (big ? 4 : 2);
   const eles = pts.map(p=> p.ele).filter(v=> v != null);
@@ -23913,6 +23913,7 @@ function fsRcProfileSvg(m, big){
     <text x="6" y="${top + 12}" class="fs-rc-t">${fmtE(mx)} m</text><text x="6" y="${top + chartH - 6}" class="fs-rc-t">${fmtE(mn)} m</text>
     ${big ? '' : `<text x="${W - 6}" y="${top + chartH - 6}" class="fs-rc-t" text-anchor="end">${fmtM(total)}</text>`}
     ${big ? `<line data-rcf="cursor" x1="-10" x2="-10" y1="0" y2="${H}" class="fs-rcf-cursor" stroke-width="2.5"/>` : ''}
+    ${(marks || []).map(k=> `<circle cx="${X(k.p.d)}" cy="${Y(k.p.ele)}" r="6" class="fs-stb-mk"/><text x="${X(k.p.d)}" y="${Math.max(18, Y(k.p.ele) - 12)}" text-anchor="${k.anchor || 'middle'}" class="fs-stb-mkt">${esc(k.label)}</text>`).join('')}
   </svg>`;
 }
 function fsRcRoseSvg(m){
@@ -24001,7 +24002,6 @@ function fsRcBodyHtml(res, withBulletin){
   const m = fsRcModel(res, withBulletin);
   return `${fsRcSummaryHtml(m)}
     ${fsRcAboveHtml(res.key)}
-    ${fsRcProfileSvg(m, false)}
     <div class="fs-rc-actions">
       <button type="button" class="btn fs-rc-open" data-rc-open>${fsIconHtml('expand')}Gross ansehen</button>
       <button type="button" class="btn secondary fs-rc-fly" data-rc-fly>${fsIconHtml('play')}Vorbeiflug</button>
@@ -24313,7 +24313,186 @@ async function fsRcRun(key, t){
   fsRcCache.set(key, res);
   if(!res.error && res.pts) fsRcSumSave(key, res.pts, res.step);
   fsRcPaint(key);
+  try{ document.dispatchEvent(new CustomEvent('fs-rc-done', {detail: t.id})); }catch(e){}
 }
+/* ===== Routen-Steckbrief: Exposition × Höhe der Route, Lawinenbulletin, Profil =====
+   Rosette wie im SLF-Bulletin: Felder = Exposition, Ringe = Höhe (innen hoch). Je dunkler, desto mehr Strecke; Bögen am
+   Feldrand = steilste Klasse dort (Hangneigung über 30°); gestrichelt = Problembereich des Bulletins. Je Route wählbar
+   oder alle zusammen. Rechnung wie der Routen-Check (fsRcCompute, gleicher Cache fsRcCache je Linie). */
+const fsStbSel = {}, fsStbRunning = new Set();
+function fsStbRoutes(t){
+  return fsTourRoutes(t).map(r=> Object.assign({}, r, {c: (r.coords || []).map(p=> Array.isArray(p) ? [+p[0], +p[1]] : [+p.lat, +(p.lon != null ? p.lon : p.lng)]).filter(p=> isFinite(p[0]) && isFinite(p[1]))})).filter(r=> r.c.length > 1);
+}
+async function fsStbRun(t, c){
+  const key = fsRcKey(t, c);
+  if(fsRcCache.has(key) || fsStbRunning.has(key) || fsRcRunning.has(key)) return;
+  fsStbRunning.add(key);
+  let res;
+  try{ res = await fsRcCompute(c); }catch(e){ res = {error: 'Steckbrief nicht möglich.', retry: true}; }
+  if(!res.error && res.inCH && fsRcWithBulletin()){
+    const top = res.pts.reduce((m, p)=> (p.ele != null && (!m || p.ele > m.ele)) ? p : m, null) || res.pts[0];
+    try{ res.slf = await fsSlfForPoint(top.lat, top.lon); }catch(e){ res.slf = null; }
+  }
+  fsStbRunning.delete(key);
+  if(!fsRcCache.has(key)) fsRcCache.set(key, res);
+  fsStbPaint(t.id);
+}
+function fsStbPaint(id){
+  const t = (state.tours || []).find(x=> x.id === id);
+  if(!t) return;
+  document.querySelectorAll('.fs-stb[data-stb="' + CSS.escape(id) + '"] .fs-stb-body').forEach(el=>{ el.innerHTML = fsStbBodyHtml(t); });
+}
+// Höhenbänder: 1–4 Ringe mit runden Grenzen; eine Grenze rastet auf der Höhe des Bulletins ein
+function fsStbBands(mn, mx, probs){
+  const span = mx - mn, n = span > 900 ? 4 : span > 500 ? 3 : span > 180 ? 2 : 1;
+  const b = [];
+  for(let i = 1; i < n; i++) b.push(Math.round((mn + span * i / n) / 100) * 100);
+  const low = probs.map(pr=> pr.lower).find(v=> v && v > mn + 50 && v < mx - 50);
+  if(low && b.length){ let j = 0; b.forEach((v, i)=>{ if(Math.abs(v - low) < Math.abs(b[j] - low)) j = i; }); b[j] = low; }
+  return Array.from(new Set(b)).sort((x, y)=> x - y); // aufsteigend; Band i = zwischen b[i-1] und b[i]
+}
+function fsStbModel(list){
+  // list: [{res, w}] – alle Punkte der gewählten Routen, je Punkt die Strecke w
+  const pts = [];
+  list.forEach(({res})=> res.pts.forEach(p=> pts.push(Object.assign({w: res.step}, p))));
+  const slf = (list.find(x=> x.res.slf) || {}).res, bul = slf ? fsRcSlfBul(slf.slf) : null;
+  const probs = fsRcWithBulletin() && bul ? fsRcSlfProblems(bul) : [];
+  const eles = pts.map(p=> p.ele).filter(v=> v != null);
+  if(!eles.length) return null;
+  const mn = Math.min(...eles), mx = Math.max(...eles), bounds = fsStbBands(mn, mx, probs), nb = bounds.length + 1;
+  const band = e=>{ let i = 0; while(i < bounds.length && e >= bounds[i]) i++; return i; };
+  const L = FS_RC_ASP.map(()=> new Array(nb).fill(0)), K = FS_RC_ASP.map(()=> new Array(nb).fill(0));
+  let total = 0;
+  pts.forEach(p=>{ total += p.w; if(p.ai == null || p.ele == null) return; const b = band(p.ele); L[p.ai][b] += p.w; if((p.k || 0) > K[p.ai][b]) K[p.ai][b] = p.k; });
+  const lo = i=> i ? bounds[i - 1] : -Infinity, hi = i=> i < bounds.length ? bounds[i] : Infinity;
+  const inProb = (a, i)=> probs.some(pr=> (!pr.aspects.length || pr.aspects.indexOf(FS_RC_ASP[a]) >= 0) && (!pr.lower || hi(i) > pr.lower) && (!pr.upper || lo(i) < pr.upper));
+  const hits = probs.map(pr=>{ const h = pts.filter(p=> fsRcInProblem(p, pr)); return {pr, h, len: h.reduce((s, p)=> s + p.w, 0), len35: h.filter(p=> p.k >= 2).reduce((s, p)=> s + p.w, 0)}; });
+  const critLen = pts.filter(p=> probs.some(pr=> fsRcInProblem(p, pr))).reduce((s, p)=> s + p.w, 0);
+  return {pts, probs, bul, mn, mx, bounds, nb, L, K, total, inProb, hits, critLen, withBul: !!(fsRcWithBulletin() && bul)};
+}
+function fsStbRoseSvg(m){
+  const R0 = 14, R1 = 118, nb = m.nb, ring = i=> R0 + (R1 - R0) * i / nb; // Ring 0 innen = höchstes Band
+  const maxL = Math.max(1, ...[].concat(...m.L));
+  const arc = (a0, a1, r0, r1)=>{ const P = (a, r)=> (Math.sin(a) * r).toFixed(1) + ' ' + (-Math.cos(a) * r).toFixed(1);
+    return `M${P(a0, r1)}A${r1} ${r1} 0 0 1 ${P(a1, r1)}L${P(a1, r0)}A${r0} ${r0} 0 0 0 ${P(a0, r0)}Z`; };
+  let cells = '', steep = '', prob = '', labels = '';
+  FS_RC_ASP.forEach((asp, a)=>{
+    const a0 = (a - 0.5) * Math.PI / 4, a1 = (a + 0.5) * Math.PI / 4;
+    for(let b = 0; b < nb; b++){
+      const r = nb - 1 - b, r0 = ring(r), r1 = ring(r + 1), v = m.L[a][b];
+      const lab = `${FS_SLF_ASPECTS[asp]}, ${b ? fsRcFmtE(m.bounds[b - 1]) : ''}${b && b < m.bounds.length ? '–' : b ? '+' : 'unter '}${b < m.bounds.length ? fsRcFmtE(m.bounds[b]) : ''} m: ${v ? fsRcFmtM(v) : 'keine Strecke'}`;
+      cells += `<path d="${arc(a0, a1, r0, r1)}" class="fs-stb-cell${v ? ' has' : ''}" style="${v ? `fill-opacity:${(0.14 + 0.78 * Math.sqrt(v / maxL)).toFixed(2)}` : ''}"><title>${esc(lab)}</title></path>`;
+      if(m.K[a][b]) steep += `<path d="${arc(a0 + 0.09, a1 - 0.09, r1 - 8, r1 - 3)}" class="fs-rc-f${m.K[a][b]} fs-stb-steep"/>`;
+      if(m.withBul && m.inProb(a, b)){
+        // nur der Rand der ganzen Fläche: Kanten zu Feldern ausserhalb
+        const P = (an, rr)=> (Math.sin(an) * rr).toFixed(1) + ' ' + (-Math.cos(an) * rr).toFixed(1), A = x=> (x + 8) % 8;
+        if(b === nb - 1 || !m.inProb(a, b + 1)) prob += `<path d="M${P(a0, r0)}A${r0} ${r0} 0 0 1 ${P(a1, r0)}" class="fs-stb-prob"/>`;
+        if(b === 0 || !m.inProb(a, b - 1)) prob += `<path d="M${P(a0, r1)}A${r1} ${r1} 0 0 1 ${P(a1, r1)}" class="fs-stb-prob"/>`;
+        if(!m.inProb(A(a - 1), b)) prob += `<path d="M${P(a0, r0)}L${P(a0, r1)}" class="fs-stb-prob"/>`;
+        if(!m.inProb(A(a + 1), b)) prob += `<path d="M${P(a1, r0)}L${P(a1, r1)}" class="fs-stb-prob"/>`;
+      }
+    }
+    labels += `<text x="${(Math.sin(a * Math.PI / 4) * 134).toFixed(1)}" y="${(-Math.cos(a * Math.PI / 4) * 134 + 4).toFixed(1)}" text-anchor="middle" class="fs-stb-al">${FS_SLF_ASPECTS[asp]}</text>`;
+  });
+  const ang = Math.PI * 0.875;
+  const elab = m.bounds.map((e, i)=>{ const r = ring(nb - 1 - i); return `<text x="${(Math.sin(ang) * r + 4).toFixed(1)}" y="${(-Math.cos(ang) * r + 12).toFixed(1)}" class="fs-stb-el">${fsRcFmtE(e)}</text>`; }).join('');
+  return `<svg class="fs-stb-rose" viewBox="-150 -150 300 300" role="img" aria-label="Exposition und Höhe der Route">${cells}${prob}${steep}${labels}${elab}</svg>`;
+}
+function fsStbBodyHtml(t){
+  const routes = fsStbRoutes(t);
+  if(!routes.length) return '';
+  let sel = fsStbSel[t.id];
+  if(sel !== 'all' && !(sel >= 0 && sel < routes.length)) sel = 0;
+  const chosen = sel === 'all' ? routes : [routes[sel]];
+  const seg = routes.length > 1 ? `<div class="fs-stb-seg" role="group" aria-label="Route">${routes.map((r, i)=> `<button type="button" data-stb-sel="${i}" aria-pressed="${sel === i}">${esc(fsRouteTitle(r))}</button>`).join('')}<button type="button" data-stb-sel="all" aria-pressed="${sel === 'all'}">Alle</button></div>` : '';
+  const list = [];
+  let wait = false, err = null;
+  chosen.forEach(r=>{ const res = fsRcCache.get(fsRcKey(t, r.c)); if(!res){ wait = true; setTimeout(()=> fsStbRun(t, r.c), 0); } else if(res.error) err = res; else list.push({res}); });
+  if(wait) return seg + '<p class="fs-rc-note">Exposition und Höhe entlang der Linie werden geladen …</p>';
+  if(!list.length) return seg + (err ? fsRcErrorHtml(err).replace('data-rc-retry', 'data-stb-retry') : '');
+  const m = fsStbModel(list);
+  if(!m) return seg + '<p class="fs-rc-note">Keine Höhen für diese Linie.</p>';
+  // Kurzfassung: Hauptexpositionen, Hauptteil der Höhe, Problembereich
+  const byA = FS_RC_ASP.map((a, i)=> ({a, v: m.L[i].reduce((s, x)=> s + x, 0)})), sumA = byA.reduce((s, x)=> s + x.v, 0) || 1;
+  const topA = byA.slice().sort((x, y)=> y.v - x.v).filter((x, i)=> i < 2 && x.v > 0);
+  const byB = new Array(m.nb).fill(0); m.L.forEach(row=> row.forEach((v, b)=> byB[b] += v));
+  const mb = byB.indexOf(Math.max(...byB)), bLab = b=> m.nb < 2 ? `${fsRcFmtE(m.mn)}–${fsRcFmtE(m.mx)} m` : !b ? `unter ${fsRcFmtE(m.bounds[0])} m` : b >= m.bounds.length ? `über ${fsRcFmtE(m.bounds[b - 1])} m` : `${fsRcFmtE(m.bounds[b - 1])}–${fsRcFmtE(m.bounds[b])} m`;
+  const chips = [`<span class="fs-stb-chip">${Math.round(topA.reduce((s, x)=> s + x.v, 0) / sumA * 100)} % ${topA.map(x=> FS_SLF_ASPECTS[x.a]).join(' und ')}</span>`,
+    `<span class="fs-stb-chip">Hauptteil ${bLab(mb)}</span>`];
+  if(m.withBul) chips.push(m.probs.length ? (m.critLen ? `<span class="fs-stb-chip warn">${fsRcFmtM(m.critLen)} steil im Problembereich</span>` : '<span class="fs-stb-chip ok">Keine steile Stelle im Problembereich</span>') : '<span class="fs-stb-chip ok">Bulletin: keine ausgeprägten Probleme</span>');
+  const grp = [];
+  m.hits.filter(h=> h.len).forEach(h=>{ const id = h.pr.aspects.slice().sort().join() + '|' + (h.pr.lower || '') + '|' + (h.pr.upper || ''), g = grp.find(x=> x.id === id);
+    if(g) g.types.push(h.pr.type); else grp.push(Object.assign({id, types: [h.pr.type]}, h)); });
+  const notes = grp.map(h=>{
+    const es = h.h.map(p=> p.ele).filter(v=> v != null), cnt = {}; h.h.forEach(p=> cnt[p.ai] = (cnt[p.ai] || 0) + p.w);
+    const ma = Object.keys(cnt).sort((x, y)=> cnt[y] - cnt[x])[0];
+    const where = h.pr.aspects.length && h.pr.aspects.length < 8 ? h.pr.aspects.map(x=> FS_SLF_ASPECTS[x] || x).join(' ') : 'alle Expositionen';
+    const elev = h.pr.lower ? ` über ${fsRcFmtE(h.pr.lower)} m` : h.pr.upper ? ` unter ${fsRcFmtE(h.pr.upper)} m` : '';
+    return `<p class="fs-stb-note"><b>${esc(h.types.join(', '))} · ${esc(where)}${elev}:</b> ${fsRcFmtM(h.len)} steile Strecke (über 30°) liegen dort${h.len35 ? `, davon ${fsRcFmtM(h.len35)} über 35°` : ''}${es.length ? ` (${fsRcFmtE(Math.min(...es))}–${fsRcFmtE(Math.max(...es))} m${ma != null ? ', meist ' + FS_RC_ASP_LONG[FS_RC_ASP[ma]] : ''})` : ''}.</p>`;
+  }).join('');
+  const usedK = Array.from(new Set([].concat(...m.K).filter(Boolean))).sort();
+  const legend = `<div class="fs-stb-leg"><span><i class="fs-stb-sw lo"></i>wenig</span><span><i class="fs-stb-sw hi"></i>viel Strecke</span>${usedK.map(k=> `<span><i class="fs-rc-f${k}"></i>${FS_RC_CLASSES[k - 1].label}</span>`).join('')}${m.withBul && m.probs.length ? '<span><i class="fs-stb-sw pr"></i>Problembereich heute</span>' : ''}</div>`;
+  // Profil nur für eine einzelne Route
+  let prof = '';
+  if(list.length === 1 && chosen.length === 1){
+    const res = list[0].res, pm = fsRcModel(res, fsRcWithBulletin());
+    const top = res.pts.reduce((a, p)=> (p.ele != null && (!a || p.ele > a.ele)) ? p : a, null);
+    const marks = [];
+    if(res.pts[0].ele != null) marks.push({p: res.pts[0], label: 'Start', anchor: 'start'});
+    if(top && top !== res.pts[0]) marks.push({p: top, label: top.d > res.total * 0.85 ? 'Gipfel' : 'Höchster Punkt', anchor: top.d > res.total * 0.8 ? 'end' : 'middle'});
+    if(pm.steep && pm.steep.ele != null && Math.abs(pm.steep.d - (top ? top.d : -1e9)) > res.total * 0.2 && pm.steep.d > res.total * 0.15) marks.push({p: pm.steep, label: 'Steilste Stelle', anchor: 'middle'});
+    prof = `<div class="fs-stb-prof" data-stb-key="${esc(fsRcKey(t, chosen[0].c))}">${fsRcProfileSvg(pm, false, marks).replace(/ role="button" tabindex="0" data-rc-open aria-label="Routen-Check gross ansehen"/, ' role="img" aria-label="Höhenprofil, nach Steilheit eingefärbt"')}</div>
+      <p class="fs-stb-read" aria-live="polite">Profil antippen zeigt die Stelle auf der Karte.</p>`;
+  }
+  return `${seg}${fsStbRoseSvg(m)}${legend}<div class="fs-stb-chips">${chips.join('')}</div>${notes}${prof}
+    <p class="fs-rc-src">${m.withBul ? 'Bulletin: SLF, Region am höchsten Punkt. ' : ''}Höhe und Exposition aus dem Geländemodell (ca. 30 m), Steilheit swisstopo. Hilft bei der Planung, ersetzt keine Beurteilung vor Ort.</p>`;
+}
+function fsStbHtml(t){
+  if(!fsStbRoutes(t).length) return '';
+  return `<div class="fs-stb" data-stb="${esc(t.id)}"><h4 class="fs-rc-title">${fsIconHtml('compass')}Routen-Steckbrief</h4><div class="fs-stb-body">${fsStbBodyHtml(t)}</div></div>`;
+}
+let fsStbDot = null;
+function fsStbShow(box, key, clientX){
+  const res = fsRcCache.get(key), svg = box.querySelector('svg');
+  if(!res || !res.pts || !svg) return;
+  const r = svg.getBoundingClientRect(), f = Math.max(0, Math.min(1, (clientX - r.left) / r.width)), d = f * res.total;
+  let p = res.pts[0]; res.pts.forEach(q=>{ if(Math.abs(q.d - d) < Math.abs(p.d - d)) p = q; });
+  const read = box.parentElement.querySelector('.fs-stb-read');
+  if(read) read.innerHTML = '<b>' + fsRcFmtM(p.d) + '</b> · ' + esc([p.ele != null ? fsRcFmtE(p.ele) + ' m' : '', p.k ? FS_RC_CLASSES[p.k - 1].label : 'flacher als 30°', p.ai != null ? FS_RC_ASP_LONG[FS_RC_ASP[p.ai]] : ''].filter(Boolean).join(' · '));
+  let cur = svg.querySelector('.fs-stb-cur');
+  if(!cur){ cur = document.createElementNS('http://www.w3.org/2000/svg', 'line'); cur.setAttribute('class', 'fs-stb-cur fs-rcf-cursor'); cur.setAttribute('y1', 0); cur.setAttribute('y2', 400); cur.setAttribute('stroke-width', 2.5); svg.appendChild(cur); }
+  const x = (p.d / res.total * 600).toFixed(1); cur.setAttribute('x1', x); cur.setAttribute('x2', x);
+  if(typeof fsHomeMap !== 'undefined' && fsHomeMap && typeof maplibregl !== 'undefined'){
+    try{
+      if(!fsStbDot){ const el = document.createElement('div'); el.className = 'fsfly-dot'; fsStbDot = new maplibregl.Marker({element: el}); }
+      fsStbDot.setLngLat([p.lon, p.lat]).addTo(fsHomeMap);
+      const b = fsHomeMap.getBounds(); if(!b.contains([p.lon, p.lat])) fsHomeMap.easeTo({center: [p.lon, p.lat], duration: 400});
+    }catch(e){}
+  }
+}
+document.addEventListener('pointerdown', (ev)=>{
+  const box = ev.target.closest && ev.target.closest('.fs-stb-prof');
+  if(!box) return;
+  const key = box.getAttribute('data-stb-key'), svg = box.querySelector('svg');
+  ev.preventDefault();
+  try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
+  fsStbShow(box, key, ev.clientX);
+  const mv = e=> fsStbShow(box, key, e.clientX), up = ()=>{ svg.removeEventListener('pointermove', mv); svg.removeEventListener('pointerup', up); svg.removeEventListener('pointercancel', up); };
+  svg.addEventListener('pointermove', mv); svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+}, true);
+document.addEventListener('click', (ev)=>{
+  const box = ev.target.closest && ev.target.closest('.fs-stb');
+  if(!box) return;
+  const id = box.getAttribute('data-stb'), s = ev.target.closest('[data-stb-sel]');
+  if(s){ const v = s.getAttribute('data-stb-sel'); fsStbSel[id] = v === 'all' ? 'all' : +v; fsStbPaint(id); return; }
+  if(ev.target.closest('[data-stb-retry]')){
+    const t = (state.tours || []).find(x=> x.id === id);
+    if(t) fsStbRoutes(t).forEach(r=>{ const k = fsRcKey(t, r.c), res = fsRcCache.get(k); if(res && res.error) fsRcCache.delete(k); });
+    fsRcTiles.clear(); fsStbPaint(id);
+  }
+}, true);
+// Ein Routen-Check der ersten Route füllt denselben Cache: Steckbrief nachziehen
+document.addEventListener('fs-rc-done', (ev)=>{ if(ev.detail) fsStbPaint(ev.detail); });
 /* Kurzfassung des Routen-Checks auf dem Gerät (localStorage «fs-rc-sum», höchstens 300 Linien): nur die steilen
    Stellen (ab 30°) mit Exposition und Höhe – reicht für den Bulletin-Abgleich in der Liste, ohne neu zu rechnen. */
 // «fs-rc-sum3»: steile Abschnitte der Spur (fsRcRuns) mit Exposition/Höhe/Klasse an der Spur (k) und im Umkreis von 20 m (kw)
@@ -25242,7 +25421,7 @@ function fsTdBodyHtml(id, sections){
   const htmlOf = v=> (v && typeof v === 'object') ? v.html : v;
   // Routen-Check unter der Karte, sobald die Tour eine Linie hat
   const rcTour = (typeof state !== 'undefined' && Array.isArray(state.tours)) ? state.tours.find(x=> x.id === id) : null;
-  if(rcTour && typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + fsRouteCheckHtml(rcTour)});
+  if(rcTour && typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + fsStbHtml(rcTour) + fsRouteCheckHtml(rcTour)});
   // Handyempfang nach Wetter und Lawinen (am Ende von «Wetter»), sonst nach dem Routen-Check
   if(rcTour){ const nh = fsNetHtml(rcTour), b = sections.bedingungen, bh = b && typeof b === 'object' ? b.html : b;
     if(nh){ if(bh && String(bh).trim()) sections = Object.assign({}, sections, {bedingungen: typeof b === 'object' ? Object.assign({}, b, {html: bh + nh}) : bh + nh});

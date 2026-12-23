@@ -99,6 +99,11 @@ aus anderen Apps übernehmen.
   = erhöht; wäre es mit der steilsten Stelle bis 20 m neben der Linie (`p.kw`) schlechter, nur Hinweis «Linie prüfen» (`rk.lineNote`). Steilheit an der Spur selbst (`p.k`, Median 3×3 Pixel),
   Kurzfassung `fs-rc-sum3` (steile Stücke mit Länge). Eine Stelle zählt erst ab 30 m am Stück (`FS_GRM_MINLEN`, `fsRcRuns`); nennt das Bulletin keine Probleme, höchstens mittel. Startkarte: Tour-Routen in der Farbe (`--risk-*`, erhöht breiter, mittel gestrichelt `fs-home-routes-dash`; Ebene «Lawinenrisiko der Routen» `tourrisiko`, je Disziplin einmalig an `rkDefault`),
   Legende in der Ebenen-Leiste (`fsRiskLegendHtml`, antippen = `fsRiskInfo`); Liste: ein Schild «Stufe | Risiko …» (`fs-card-lw`, ohne Risiko wie bisher Stufe mit Kurzkalender), antippen = Begründung mit Kalender, Bulletin-Problemen und Hinweis «Schätzung nach der Reduktionsmethode» (`fsRiskTourInfo`); Tour: Zeile über der Reduktionsmethode.
+- Routen-Steckbrief in der Tour vor dem Routen-Check (`fsStbHtml`/`fsStbBodyHtml`): Rosette Exposition × Höhe (innen hoch, 1–4 Ringe, eine Grenze rastet
+  auf der Bulletin-Höhe ein `fsStbBands`), dunkler = mehr Strecke, Bögen = steilste Klasse im Feld, gestrichelt = Rand des Problembereichs; je Route
+  wählbar oder «Alle» (`fsStbSel`, Rechnung `fsStbRun` = `fsRcCompute`, gleicher Cache `fsRcCache`); Kurzfassung als Chips, Hinweis je Problembereich;
+  Profil der Route mit Start/Gipfel/steilster Stelle (`fsRcProfileSvg(m, false, marks)`), antippen = Stelle auf der Startkarte (`fsStbShow`). Das kleine
+  Profil im Routen-Check entfällt dafür.
 - In der Tour zusätzlich: Faustregel nach Munter im Bulletin (`fsReductionHtml`), Grafische Reduktionsmethode SLF/SAC (`fsGrmHtml`/`fsGrmModel`:
   steile Abschnitte aus dem Routen-Check in 5°-Klassen, Richtwert 45/40/35/30° je Stufe, Zwischenstufen ±⅓, ausserhalb der Kernzone eine Stufe tiefer;
   Diagramm, Liste antippen = Stelle auf der Karte),
