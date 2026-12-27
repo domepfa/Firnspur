@@ -115,6 +115,8 @@ aus anderen Apps übernehmen.
   dazu «Nächste Tage»; auch in «Lage am Tourtag» (Skitour, bis 5 Tage, `fsLageFirnHtml`) und als Zeichen «Firn» in der Wetter-Ansicht der Liste, dort nur Wetter am Gipfel), «Beste Zeit» (nur eingetragen: `bestMonths`, `fsTourSeasonText`; nicht mehr aus Begehungen geschätzt),
   Zeit nach SAC-Formel für Touren ohne Zeitbedarf (`fsTourTimeEstimate`, Höhenmeter sonst aus dem Höhenmodell, `fs-time`).
   Wetter/Bedingungen/Bulletin gelten am Gipfel (`fsTourWxHtml`), auch für Touren nur mit Linie.
+  Direkt unter den Webcams (alle Disziplinen) «Wetter» (`fsBergwetterHtml`): Streifen mit 5 Tagen am Gipfel (Symbol, Höchst/Tiefst, Wind, Neuschnee; antippen = Tag wählen,
+  `state._bwDay`), darunter Kurztext und Stunden für Gipfel/Hütte/Start; im Reiter «Wetter» nicht mehr doppelt.
   Eigene Touren: Webcam-Streifen unter den Kennzahlen (`fsTourCamsHtml`, bis 6 Webcams entlang der ganzen Tour – gesucht um Gipfel und Start,
   sortiert nach Abstand zur nächsten Stelle der Tour, `fsTourWebcams`; auch in «Webcams meiner Touren» –, festgelegte zuerst: Feld `webcamPin`
   {id, name}, per Gedrückthalten); Schalter «Webcams in meinen Touren» im Profil-Menü (Gerät, `fs-theme`.cams).
