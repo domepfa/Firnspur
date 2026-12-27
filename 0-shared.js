@@ -16995,7 +16995,7 @@ function fsTourWxHtml(t){
 function meteoForecastWidgetHtml(lat, lon, alt, tour){
   if(!isFinite(lat) || !isFinite(lon)) return '';
   // Prognose zuerst (wichtigste Frage am Tag X), dann Rückblick, gemessen, Webcams
-  const parts = [tour ? fsBergwetterHtml(tour) : '', meteoForecastOnlyHtml(lat, lon), fsConditionsHtml(lat, lon, alt), tour ? fsFirnHtml(tour) : '', tour ? fsGipfelbuchHtml(tour) : ''];
+  const parts = [meteoForecastOnlyHtml(lat, lon), fsConditionsHtml(lat, lon, alt), tour ? fsFirnHtml(tour) : '', tour ? fsGipfelbuchHtml(tour) : ''];
   if(navigator.onLine !== false) return parts.join('');
   // Offline: statt drei Leer-Meldungen untereinander nur eine Zeile; Teile mit gespeicherten Daten bleiben
   const isEmptyOffline = (h)=>{ const txt = String(h || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); return /Offline – /.test(txt) && txt.length < 160; };
@@ -17033,7 +17033,7 @@ function fsBwSites(t){
 }
 async function fsBwFetch(sites){
   const vars = 'temperature_2m,weather_code,precipitation,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m,freezing_level_height';
-  const q = (list, withEle)=> 'https://api.open-meteo.com/v1/forecast?latitude=' + list.map(x=> x.lat.toFixed(4)).join(',') + '&longitude=' + list.map(x=> x.lon.toFixed(4)).join(',') + (withEle ? '&elevation=' + list.map(x=> Math.round(x.ele)).join(',') : '') + '&hourly=' + vars + '&forecast_days=3&timezone=Europe%2FZurich&timeformat=unixtime';
+  const q = (list, withEle)=> 'https://api.open-meteo.com/v1/forecast?latitude=' + list.map(x=> x.lat.toFixed(4)).join(',') + '&longitude=' + list.map(x=> x.lon.toFixed(4)).join(',') + (withEle ? '&elevation=' + list.map(x=> Math.round(x.ele)).join(',') : '') + '&hourly=' + vars + '&forecast_days=5&timezone=Europe%2FZurich&timeformat=unixtime';
   const known = sites.filter(x=> x.ele != null), dem = sites.filter(x=> x.ele == null);
   const get = async (list, withEle)=>{ if(!list.length) return []; const r = await fetch(q(list, withEle)); if(!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); return Array.isArray(j) ? j : [j]; };
   const [a, b] = await Promise.all([get(known, true), get(dem, false)]);
@@ -17094,14 +17094,27 @@ function fsBergwetterHtml(t){
       fsRenderSoon();
     }).catch(()=>{ state._bw[key] = prev || {status:'error', at: Date.now()}; fsRenderSoon(); });
   }
-  const head = '<h4>Bergwetter</h4>' + (c.snap ? `<p class="hint fs-cond-offline">Für unterwegs gespeichert – Stand ${esc(new Date(c.at).toLocaleString('de-CH', {weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}))}</p>` : '');
+  const head = '<h4>Wetter</h4>' + (c.snap ? `<p class="hint fs-cond-offline">Für unterwegs gespeichert – Stand ${esc(new Date(c.at).toLocaleString('de-CH', {weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}))}</p>` : '');
   if(c.status === 'loading') return `<div class="detail-section fs-bw">${head}<p class="hint">Lädt…</p></div>`;
   if(c.status !== 'ok') return `<div class="detail-section fs-bw">${head}<p class="hint">${navigator.onLine === false ? 'Offline – das Bergwetter erscheint, sobald wieder Internet da ist.' : 'Bergwetter gerade nicht verfügbar.'}</p></div>`;
   const now = new Date();
   let day = state._bwDay != null ? state._bwDay : (now.getHours() >= 17 ? 1 : 0);
-  if(day > 2) day = 0;
+  if(day > 4) day = 0;
   const lab = (i)=>{ const d = new Date(); d.setDate(d.getDate() + i); return i === 0 ? 'Heute' : i === 1 ? 'Morgen' : FS_WX_DAYS[d.getDay()] + ' ' + d.getDate() + '.'; };
-  const tabs = `<div class="fs-bw-days">${[0, 1, 2].map(i=> `<button type="button" data-bw-day="${i}" class="${i === day ? 'on' : ''}">${lab(i)}</button>`).join('')}</div>`;
+  // Fünf Tage am Gipfel als Streifen; antippen = Stunden darunter für diesen Tag
+  const dayCell = (i)=>{
+    const H = c.rows[0].H, idx = fsBwDayIdx(H, i);
+    if(!idx.length) return '';
+    const hr = j=> new Date(H.time[j] * 1000).getHours(), dd = idx.filter(j=> hr(j) >= 8 && hr(j) <= 17);
+    const use = dd.length ? dd : idx;
+    let code = 0; use.forEach(j=>{ const k = H.weather_code[j]; if(k != null && FS_BW_RANK[fsBwKind(k)] >= FS_BW_RANK[fsBwKind(code)]) code = k; });
+    const tt = idx.map(j=> H.temperature_2m[j]).filter(v=> v != null);
+    const wmax = Math.max(0, ...use.map(j=> H.wind_speed_10m[j] || 0));
+    const sn = idx.reduce((a, j)=> a + ((H.snowfall || [])[j] || 0), 0), pr = idx.reduce((a, j)=> a + (H.precipitation[j] || 0), 0);
+    const wet = sn >= 1 ? Math.round(sn) + ' cm' : pr >= 1 ? Math.round(pr) + ' mm' : '';
+    return `<button type="button" data-bw-day="${i}" class="${i === day ? 'on' : ''}" aria-pressed="${i === day}"><span class="d">${lab(i)}</span>${fsIconHtml(fsWxCodeIcon(code))}<b>${Math.round(Math.max(...tt))}°<small> / ${Math.round(Math.min(...tt))}°</small></b><span class="w">${Math.round(wmax)} km/h</span><span class="p">${wet || '&nbsp;'}</span></button>`;
+  };
+  const tabs = `<div class="fs-bw-days fs-bw-5">${[0, 1, 2, 3, 4].map(dayCell).join('')}</div>`;
   const top = c.rows[0];
   const sum = fsBwSummary(top, day);
   const anyPr = c.rows.some(r=> fsBwDayIdx(r.H, day).some(i=> (r.H.precipitation[i] || 0) >= 0.2));

@@ -2167,6 +2167,7 @@ function tourDetailHtmlSki(id){
       ${t.duration ? `<div class="detail-stat"><div class="num">${esc(t.duration)} h</div><div class="lbl">Zeitbedarf</div></div>` : fsTourTimeStatHtml(t)}
     </div>
     ${fsTourCamsHtml(t)}
+    ${fsBergwetterHtml(t)}
     ${fsImportantHtml(t, fsAppKey() === 'firnspur' ? 'Abfahrt' : 'Abstieg')}
     ${tourGlanceHtml('', [
       ['Gefahren', (t.gefahren||[]).join(', ')],
@@ -2297,6 +2298,7 @@ function tourDetailHtmlWand(id){
       ${t.duration ? `<div class="detail-stat"><div class="num">${esc(t.duration)} h</div><div class="lbl">Zeitbedarf</div></div>` : fsTourTimeStatHtml(t)}
     </div>
     ${fsTourCamsHtml(t)}
+    ${fsBergwetterHtml(t)}
     ${fsImportantHtml(t, 'Abstieg')}
     ${tourGlanceHtml('', [
       ['Gefahren', (t.gefahren||[]).join(', ')],
@@ -7197,6 +7199,7 @@ function tourDetailHtml__fix(id){
     </div>
     ${summitChipsForCardHtml(t)}
     ${fsTourCamsHtml(t)}
+    ${fsBergwetterHtml(t)}
     ${fsImportantHtml(t, isMsl ? '' : 'Abstieg')}
     ${tourGlanceHtml('', [
       ['Gefahren', (t.gefahren||[]).join(', ')],
