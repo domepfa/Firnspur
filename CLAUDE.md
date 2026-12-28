@@ -213,6 +213,8 @@ aus anderen Apps übernehmen.
   in der Schweiz swisstopo-Gelände im Bildraster (`fsElevGrid`, zweimal über ~15 m gemittelt gegen die Dreieckskanten, `res.fine`; 3D-Ansicht ebenso bei «Hoch»), sonst
   Höhenmodell `FS3D_DEM`; Lawine gleicht Exposition und Höhe mit dem SLF-Bulletin ab. Die Einfärbung kommt
   als Kacheln über das Protokoll `fsscan://` (ein einzelnes Bild wurde auf dem 3D-Gelände nur teilweise gezeichnet).
+  Ebene «Auslauf» (`fsScanRunout`, `res.run` 1 = Anriss 30–60°, 2 = Auslauf unter 30°): von nicht vereinzeltem Anrissgelände hangabwärts, erreicht solange unter der
+  Linie mit `FS_SCAN_ALPHA` = 24° Gefälle ab dem Anriss (Weg entlang, Fluss zu den fast steilsten tieferen Nachbarn); Hänge ausserhalb des Rahmens fehlen, Hinweis «keine Vorhersage».
   Im Ergebnis: Griffe in der Mitte jeder Seite und in der Mitte (`fsScanWireFrame`, Rahmen 300 m–12 km × 200 m–6 km), danach «Neu scannen»;
   Antippen im Rahmen zeigt Höhe · Neigung · Exposition der Stelle (`fsScanWireReadout`, aus der gerechneten Fläche).
   Auf der Startkarte ebenso: freie Stelle antippen (nichts offen, keine Ebenen-Info) = Schild mit Höhe (swisstopo-Höhendienst), Neigung
