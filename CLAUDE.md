@@ -210,6 +210,7 @@ aus anderen Apps übernehmen.
 - Hang-Scan (`fsScan*` in `0-shared.js`): Zielen mit festem Rahmen auf der Startkarte (Menü oder Gedrückthalten),
   Rechnung auf dem Gerät, eigene 3D-Ansicht mit den Ebenen Steilheit, Lawine, Klippen, Sonne (Zeitraffer).
   Neigung ab 30° aus der swisstopo-Karte «Hangneigung über 30°» (wie der Routen-Check `fsRc*`), sonst
+  in der Schweiz swisstopo-Gelände im Bildraster (`fsElevGrid`, zweimal über ~15 m gemittelt gegen die Dreieckskanten, `res.fine`; 3D-Ansicht ebenso bei «Hoch»), sonst
   Höhenmodell `FS3D_DEM`; Lawine gleicht Exposition und Höhe mit dem SLF-Bulletin ab. Die Einfärbung kommt
   als Kacheln über das Protokoll `fsscan://` (ein einzelnes Bild wurde auf dem 3D-Gelände nur teilweise gezeichnet).
   Im Ergebnis: Griffe in der Mitte jeder Seite und in der Mitte (`fsScanWireFrame`, Rahmen 300 m–12 km × 200 m–6 km), danach «Neu scannen»;

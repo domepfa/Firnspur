@@ -24690,19 +24690,43 @@ async function fsScanCompute(s){
   // Bild im feineren Raster (Zoom 15, ca. 3 m; lange Scans Zoom 14). In der Schweiz kommen die Stufen ab 30°
   // aus der swisstopo-Karte «Hangneigung über 30°» (swissALTI3D, 2 m); darunter, Exposition und Höhe aus dem
   // Höhenmodell (geglättet, sonst treppig). Ausserhalb der Schweiz nur das Höhenmodell.
-  const ZI = s.length <= 2000 ? 15 : 14, k2 = Math.pow(2, ZI - FS_SCAN_Z);
+  const ZI = s.length <= 2000 ? 15 : 14;
+  const inCH = s.lat > 45.8 && s.lat < 47.9 && s.lon > 5.9 && s.lon < 10.6;
+  // Höhenmodell: in der Schweiz das swisstopo-Gelände (swissALTI3D, wie die 3D-Ansicht «Hoch») im selben Raster
+  // wie das Bild – Exposition, Neigung unter 30°, Klippen und Höhe werden damit viel schärfer; sonst Terrarium (Zoom 14)
+  let ZD = inCH ? ZI : FS_SCAN_Z;
+  let k2 = Math.pow(2, ZI - ZD);
   const R = fsScanRect(s, ZI);
   const xs = R.corners.map(c=> c[0]), ys = R.corners.map(c=> c[1]);
   const x0 = Math.floor(Math.min(...xs)), y0 = Math.floor(Math.min(...ys));
   const W = Math.ceil(Math.max(...xs)) + 1 - x0, H = Math.ceil(Math.max(...ys)) + 1 - y0;
   // Höhenmodell (Zoom 14) für denselben Ausschnitt, mit Rand
-  const dx0 = Math.floor(x0 / k2) - 3, dy0 = Math.floor(y0 / k2) - 3, DW = Math.ceil(W / k2) + 7, DH = Math.ceil(H / k2) + 7;
-  const inCH = s.lat > 45.8 && s.lat < 47.9 && s.lon > 5.9 && s.lon < 10.6;
-  const [dem, sl] = await Promise.all([fsScanTiles(dx0, dy0, dx0 + DW, dy0 + DH, FS3D_DEM, FS_SCAN_Z),
-    inCH ? fsScanTiles(x0, y0, x0 + W, y0 + H, FS_RC_SLOPE_URL, ZI) : Promise.resolve(null)]);
-  if(dem.failed >= dem.total) return {error: navigator.onLine === false ? 'Offline – der Hang-Scan braucht Internet für das Gelände.' : 'Geländedaten nicht erreichbar.'};
-  const raw = new Float32Array(DW * DH);
-  for(let y = 0; y < DH; y++) for(let x = 0; x < DW; x++){ const v = fsRcEle(fsRcPix(dem.tiles, FS_SCAN_Z, dx0 + x, dy0 + y)); raw[y * DW + x] = v == null ? NaN : v; }
+  let dx0, dy0, DW, DH;
+  const box = ()=>{ dx0 = Math.floor(x0 / k2) - 3; dy0 = Math.floor(y0 / k2) - 3; DW = Math.ceil(W / k2) + 7; DH = Math.ceil(H / k2) + 7; };
+  box();
+  const swissP = inCH ? fsElevGrid(ZD, dx0, dy0, DW, DH).then(g=> g && g.swiss ? g.e : null).catch(()=> null) : Promise.resolve(null);
+  const [swissE, sl] = await Promise.all([swissP, inCH ? fsScanTiles(x0, y0, x0 + W, y0 + H, FS_RC_SLOPE_URL, ZI) : Promise.resolve(null)]);
+  let raw;
+  if(swissE){
+    raw = swissE;
+    for(let i = 0; i < raw.length; i++) if(!(raw[i] > -500 && raw[i] < 5000)) raw[i] = NaN;
+    // Das Gelände kommt als Dreiecksnetz: in flachem Gelände grosse Dreiecke mit Kanten. Zweimal über rund
+    // 15 m mitteln (fast wie eine Glockenkurve), sonst zeigt die Neigung die Dreiecke statt des Hangs
+    const rad = Math.max(1, Math.round(7 / fsScanMpp(s.lat, ZD)));
+    const blur = (src)=>{
+      const tmp = new Float32Array(DW * DH), out = new Float32Array(DW * DH);
+      for(let y = 0; y < DH; y++) for(let x = 0; x < DW; x++){ let sum = 0, c = 0; for(let i = -rad; i <= rad; i++){ const xx = x + i, v = xx >= 0 && xx < DW ? src[y * DW + xx] : NaN; if(!isNaN(v)){ sum += v; c++; } } tmp[y * DW + x] = c ? sum / c : NaN; }
+      for(let y = 0; y < DH; y++) for(let x = 0; x < DW; x++){ let sum = 0, c = 0; for(let i = -rad; i <= rad; i++){ const yy = y + i, v = yy >= 0 && yy < DH ? tmp[yy * DW + x] : NaN; if(!isNaN(v)){ sum += v; c++; } } out[y * DW + x] = c ? sum / c : NaN; }
+      return out;
+    };
+    raw = blur(blur(raw));
+  } else {
+    ZD = FS_SCAN_Z; k2 = Math.pow(2, ZI - ZD); box();
+    const dem = await fsScanTiles(dx0, dy0, dx0 + DW, dy0 + DH, FS3D_DEM, ZD);
+    if(dem.failed >= dem.total) return {error: navigator.onLine === false ? 'Offline – der Hang-Scan braucht Internet für das Gelände.' : 'Geländedaten nicht erreichbar.'};
+    raw = new Float32Array(DW * DH);
+    for(let y = 0; y < DH; y++) for(let x = 0; x < DW; x++){ const v = fsRcEle(fsRcPix(dem.tiles, ZD, dx0 + x, dy0 + y)); raw[y * DW + x] = v == null ? NaN : v; }
+  }
   // 3×3 geglättet
   const de = new Float32Array(DW * DH).fill(NaN);
   for(let y = 1; y < DH - 1; y++) for(let x = 1; x < DW - 1; x++){
@@ -24710,7 +24734,7 @@ async function fsScanCompute(s){
     for(let j = -1; j <= 1; j++) for(let k = -1; k <= 1; k++){ const v = raw[(y + j) * DW + x + k]; if(!isNaN(v)){ const w = (j || k) ? ((j && k) ? 1 : 2) : 4; sum += v * w; n += w; } }
     if(n) de[y * DW + x] = sum / n;
   }
-  const cell14 = fsScanMpp(s.lat);
+  const cell14 = fsScanMpp(s.lat, ZD);
   const dSl = new Float32Array(DW * DH).fill(NaN), dAs = new Float32Array(DW * DH).fill(NaN);
   for(let y = 2; y < DH - 2; y++) for(let x = 2; x < DW - 2; x++){
     const e = [];
@@ -24765,7 +24789,7 @@ async function fsScanCompute(s){
     if(px >= x0 && px < x0 + W && py >= y0 && py < y0 + H && !isNaN(slope[i])) here = {label: lbl(i), ele: ele[i]};
   }
   const tl = fsScanLL(x0, y0, ZI), br = fsScanLL(x0 + W, y0 + H, ZI);
-  return {s, z: ZI, W, H, x0, y0, ele, slope, asp, n, n30, n35, n40, n50, here, official: useCls,
+  return {s, z: ZI, W, H, x0, y0, ele, slope, asp, n, n30, n35, n40, n50, here, official: useCls, fine: !!swissE,
     steep: maxI >= 0 ? {label: lbl(maxI), ele: ele[maxI], asp: asp[maxI]} : null,
     coords: [[tl[1], tl[0]], [br[1], tl[0]], [br[1], br[0]], [tl[1], br[0]]]};
 }
@@ -25336,6 +25360,12 @@ function fsScanCreate3d(s, onReady){
     fsmSetBase(map, 'luftbild', true);
     map.addSource('dem', {type:'raster-dem', tiles:[FS3D_DEM], tileSize:256, encoding:'terrarium', maxzoom: 14, attribution:'Höhen: Mapzen/AWS Terrain Tiles'});
     map.setTerrain({source:'dem', exaggeration:1});
+    // In der Schweiz das feine swisstopo-Gelände nachladen (gleiche Höhen wie die Rechnung)
+    const inCH = clat > 45.8 && clat < 47.9 && clon > 5.9 && clon < 10.6;
+    if(inCH && fs3dQuality() === 'hi') fs3dSwissTerrain().then(spec=>{
+      if(fsScanMap !== map || !map.getStyle()) return;
+      try{ map.addSource('dem-ch', spec); map.setTerrain({source:'dem-ch', exaggeration:1}); fsmRasterReload(map); }catch(e){}
+    }).catch(()=>{});
     try{ map.setMaxPitch(FSM_PITCH_3D); }catch(e){}
     try{ map.setSky({'sky-color':'#8DBCE3', 'horizon-color':'#E3EEF6', 'fog-color':'#EEF3F7', 'sky-horizon-blend':0.5, 'horizon-fog-blend':0.6, 'fog-ground-blend':0.35}); }catch(e){}
     onReady();
@@ -25446,7 +25476,7 @@ function fsScanCardHtml(res, k){
   return `<div class="fs-scan-stats">${stats.map(([v, l])=> `<div><b>${esc(v)}</b><small>${esc(l)}</small></div>`).join('')}</div>
     ${legendHtml}
     ${lawine}<p class="fs-scan-facts">${facts}</p>
-    <p class="fs-scan-note">${res.official ? 'Neigung ab 30° aus swisstopo (swissALTI3D, 2 m), flacher und Exposition aus dem Höhenmodell (ca. 30 m)' : 'Aus dem Höhenmodell gerechnet (ca. 30 m)'} – kleine Rinnen und Wechten fehlen.${k === 'sonne' ? ' Schatten aus dem Gelände bis 8 km, ohne Wolken, Bäume und Gebäude.' : ''} Ersetzt Bulletin und eigene Beurteilung nicht.</p>`;
+    <p class="fs-scan-note">${res.official ? 'Neigung ab 30° aus swisstopo (swissALTI3D, 2 m), flacher, Exposition und Klippen aus ' + (res.fine ? 'dem swisstopo-Gelände (über rund 15 m gemittelt)' : 'dem Höhenmodell (ca. 30 m)') : 'Aus dem Höhenmodell gerechnet (ca. 30 m)'} – kleine Rinnen und Wechten fehlen.${k === 'sonne' ? ' Schatten aus dem Gelände bis 8 km, ohne Wolken, Bäume und Gebäude.' : ''} Ersetzt Bulletin und eigene Beurteilung nicht.</p>`;
 }
 
 /* ===== Tourenansicht: Abschnitte und Sprungleiste =====
