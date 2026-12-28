@@ -159,6 +159,10 @@ aus anderen Apps übernehmen.
   Tour-Routen auf der Startkarte kräftig mit weissem Rand (`fs-home-routes-case`); Ebene an = in jeder Ansicht sichtbar (Touren: die der Liste, sonst alle;
   Linie antippen öffnet dort die Tour). Eigene Touren gehen beim Antippen vor (`fsHomeOwnRouteHit`, 22 px; SAC-/Info-Klicks warten), mehrere übereinander = kleine Auswahl
   (`fs-own-pick`); ist eine Tour offen, öffnet die Linie einer anderen Tour direkt diese (`fsHomeOpenOther`); SAC-Skitouren daneben blasser (`ov-skitouren` Deckkraft 0.55, entsättigt).
+- «Geschichte der Schneedecke» (Tour, Reiter Wetter nach «Bedingungen»; Skitour, Hochtour/Klettern nur Nov–Mai; `fsSnowStoryHtml`/`fsSnowModel`): Open-Meteo stündlich
+  am Gipfel 92 Tage zurück; ab Beginn der heutigen Schneedecke Neuschnee-Schübe (Sturm ≥ 50 km/h oder Böen ≥ 85 = Triebschnee mit Leehang), Regen/über 0° = Kruste,
+  ≥ 4 Tage kalt (< −5°) und klar = lockere Schicht, klare windstille Nacht vor Neuschnee = Oberflächenreif; ältere Schübe ohne Grenze dazwischen zusammengelegt,
+  Dicken mit Setzung auf die heutige Schneehöhe verteilt; Schichtblock, Kurztext, Verlauf der Schneehöhe. Schätzung, keine Messung – so steht es darunter.
 - Handyempfang (BAKOM 4G, «erwartete Verfügbarkeit», Modell): Ebene `handy` (grün = alle 3 Anbieter, orange = weniger, frei = kein Netz; welcher Anbieter, ist nicht bekannt);
   in der Tour am Ende von «Wetter» (nach Wetter und Lawinen; ohne diesen Abschnitt unter dem Routen-Check) `fsNetHtml` (Pixel der Kacheln alle 50 m entlang der ersten Route, Zoom 14, `fsNetCompute`; Balken, km je Stufe, Stücke ohne Netz mit Höhe;
   Notruf 112 geht über jedes Netz), Ergebnis auf dem Gerät `fs-net`, auf dem Tourenzettel Zeile «Handyempfang» (`fsNetTourText`).

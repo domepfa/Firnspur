@@ -16992,10 +16992,188 @@ function fsTourWxHtml(t){
   if(!p || !isFinite(p.lat) || !isFinite(p.lon)) return '';
   return `<div id="tour-meteo-${t.id}">${meteoForecastWidgetHtml(+p.lat, +p.lon, t.targetAltitude, t)}</div>`;
 }
+/* ===== Geschichte der Schneedecke (Modell) =====
+   Aus dem Wettermodell am Gipfel (Open-Meteo, Modell MeteoSchweiz; bis 92 Tage zurück) die prägenden Ereignisse
+   seit Beginn der Schneedecke: Neuschnee-Schübe (mit Sturm = Triebschnee), Regen und Wärme (Kruste), lange kalte,
+   klare Phasen (lockere Schicht) und klare, windstille Nächte vor Neuschnee (Oberflächenreif). Daraus ein schematischer
+   Schichtblock (Dicken nach der heutigen Schneehöhe des Modells verteilt). Eine Schätzung, keine Messung am Hang. */
+const FS_SNOW_DIRS = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+const FS_SNOW_DIRS_LONG = {N:'Nord', NO:'Nordost', O:'Ost', SO:'Südost', S:'Süd', SW:'Südwest', W:'West', NW:'Nordwest'};
+function fsSnowStoryShow(t){
+  const app = fsAppKey(), m = new Date().getMonth() + 1;
+  return !!t && (app === 'firnspur' || (app === 'fixseil' && (m >= 11 || m <= 5)));
+}
+function fsSnowDayLbl(ms){ const d = new Date(ms); return d.getDate() + '.' + (d.getMonth() + 1) + '.'; }
+function fsSnowRange(a, b){ if(a === b) return fsSnowDayLbl(a); const A = new Date(a), B = new Date(b); return (A.getMonth() === B.getMonth() ? A.getDate() + '.' : fsSnowDayLbl(a)) + '–' + fsSnowDayLbl(b); }
+// Tageswerte aus den Stunden
+function fsSnowDays(H){
+  const days = [], idx = new Map();
+  const now = Date.now();
+  H.time.forEach((ts, i)=>{
+    const ms = ts * 1000; if(ms > now) return;
+    const d = new Date(ms), k = d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(), hr = d.getHours();
+    let o = idx.get(k);
+    if(!o){ o = {ms: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), t: [], snow: 0, rain: 0, hs: null, wind: 0, gust: 0, dir: null, nc: [], nw: []}; idx.set(k, o); days.push(o); }
+    const v = (a)=> H[a] ? H[a][i] : null;
+    if(v('temperature_2m') != null) o.t.push(v('temperature_2m'));
+    o.snow += v('snowfall') || 0; o.rain += v('rain') || 0;
+    if(v('snow_depth') != null) o.hs = v('snow_depth') * 100;
+    const w = v('wind_speed_10m') || 0; if(w > o.wind){ o.wind = w; o.dir = v('wind_direction_10m'); }
+    o.gust = Math.max(o.gust, v('wind_gusts_10m') || 0);
+    if(hr <= 6 || hr >= 21){ if(v('cloud_cover') != null) o.nc.push(v('cloud_cover')); o.nw.push(w); }
+  });
+  days.forEach(o=>{
+    o.tmin = o.t.length ? Math.min(...o.t) : null; o.tmax = o.t.length ? Math.max(...o.t) : null;
+    o.tmean = o.t.length ? o.t.reduce((a, b)=> a + b, 0) / o.t.length : null;
+    o.cloud = o.nc.length ? o.nc.reduce((a, b)=> a + b, 0) / o.nc.length : 100;
+    o.calm = o.nw.length ? o.nw.reduce((a, b)=> a + b, 0) / o.nw.length : 99;
+  });
+  return days;
+}
+function fsSnowModel(H){
+  const D = fsSnowDays(H);
+  if(D.length < 5) return null;
+  const hsNow = D[D.length - 1].hs;
+  if(hsNow == null || hsNow < 10) return {none: true, hs: hsNow || 0, days: D};
+  // Beginn der heutigen Schneedecke: nach dem letzten Tag fast ohne Schnee
+  let s = 0;
+  for(let i = D.length - 1; i >= 0; i--) if(D[i].hs != null && D[i].hs < 3){ s = i + 1; break; }
+  const S = D.slice(s), ev = [];
+  const pushOrMerge = (type, i, extra)=>{
+    const last = ev[ev.length - 1];
+    if(last && last.type === type && last.i1 === i - 1){ last.i1 = i; Object.assign(last, extra && extra.merge ? extra.merge(last) : {}); return; }
+    ev.push(Object.assign({type, i0: i, i1: i}, extra && extra.init || {}));
+  };
+  // Kalte, klare Phasen (mind. 4 Tage ohne Schneefall, im Mittel unter −5°, nachts meist klar)
+  const coldOk = (o)=> o.snow < 1 && o.tmean != null && o.tmean <= -5 && o.cloud <= 45;
+  for(let i = 0; i < S.length; i++){
+    const o = S[i];
+    if(o.snow >= 1){
+      const last = ev[ev.length - 1];
+      if(last && last.type === 'neu' && last.i1 >= i - 1){ last.i1 = i; last.cm += o.snow; last.wind = Math.max(last.wind, o.wind); last.gust = Math.max(last.gust, o.gust); if(o.wind >= last.wind) last.dir = o.dir; }
+      else ev.push({type: 'neu', i0: i, i1: i, cm: o.snow, wind: o.wind, gust: o.gust, dir: o.dir});
+      continue;
+    }
+    if(o.rain >= 1 && o.hs >= 5){ pushOrMerge('regen', i, {init: {mm: o.rain}, merge: l=> ({mm: l.mm + o.rain})}); continue; }
+    if(o.tmax != null && o.tmax >= 1.5){ pushOrMerge('warm', i); continue; }
+    if(coldOk(o)){ pushOrMerge('kalt', i); continue; }
+    // klare, windstille Nacht direkt vor Neuschnee: Oberflächenreif kann eingeschneit werden
+    if(o.cloud <= 25 && o.calm <= 8 && S[i + 1] && S[i + 1].snow >= 3) ev.push({type: 'reif', i0: i, i1: i});
+  }
+  // kurze Kältephasen zählen nicht; kleine Neuschnee-Schübe ohne Folgen zusammenlegen
+  let E = ev.filter(e=> e.type !== 'kalt' || e.i1 - e.i0 + 1 >= 4).filter(e=> e.type !== 'neu' || e.cm >= 3);
+  const M = [];
+  E.forEach(e=>{
+    const p = M[M.length - 1];
+    if(e.type === 'neu' && p && p.type === 'neu' && (e.cm < 10 || p.cm < 10)){ p.i1 = e.i1; p.cm += e.cm; if(e.wind > p.wind){ p.wind = e.wind; p.dir = e.dir; } p.gust = Math.max(p.gust, e.gust); return; }
+    if(e.type === 'warm' && p && (p.type === 'warm' || p.type === 'regen')){ p.i1 = e.i1; return; }
+    M.push(e);
+  });
+  // ältere, nebeneinander liegende Neuschnee-Schübe ohne Kruste/Schwachschicht dazwischen zu einer Schicht (übersichtlich)
+  const nowMs = D[D.length - 1].ms, old = e=> nowMs - S[e.i1].ms > 10 * 864e5;
+  for(let k = M.length - 1; k > 0; k--){
+    const a = M[k - 1], b = M[k];
+    if(a.type === 'neu' && b.type === 'neu' && old(a) && old(b)){ a.i1 = b.i1; a.cm += b.cm; a.multi = true; a.windAny = (a.windAny || a.wind >= 50 || a.gust >= 85) || b.wind >= 50 || b.gust >= 85; if(b.wind > a.wind){ a.wind = b.wind; a.dir = b.dir; } a.gust = Math.max(a.gust, b.gust); M.splice(k, 1); }
+  }
+  // Setzung: ältere Schichten stärker zusammengedrückt, dann auf die heutige Schneehöhe verteilt
+  const settle = e=> e.cm * (0.35 + 0.65 * Math.exp(-(nowMs - S[e.i1].ms) / (12 * 864e5)));
+  const total = M.filter(e=> e.type === 'neu').reduce((a, e)=> a + settle(e), 0) || 1;
+  const f = hsNow / total;
+  // Schichten von unten nach oben, Tiefe ab Oberfläche
+  const L = M.map(e=> Object.assign({}, e, {ms0: S[e.i0].ms, ms1: S[e.i1].ms, th: e.type === 'neu' ? settle(e) * f : 0,
+    trieb: e.type === 'neu' && !e.multi && (e.wind >= 50 || e.gust >= 85)}));
+  let depth = 0;
+  for(let k = L.length - 1; k >= 0; k--){ L[k].depth = depth; depth += L[k].th; }
+  // Schwach-/Krustenschichten ohne Schnee darüber liegen an der Oberfläche
+  L.forEach(l=>{ l.surface = l.type !== 'neu' && l.depth < 5; });
+  return {hs: hsNow, start: S[0].ms, days: S, all: D, layers: L, f};
+}
+function fsSnowLee(dir){ if(dir == null) return ''; const i = Math.round(dir / 45) % 8; return FS_SNOW_DIRS[(i + 4) % 8]; }
+function fsSnowLayerInfo(l){
+  const r = fsSnowRange(l.ms0, l.ms1), cm = Math.max(1, Math.round(l.th / 5) * 5);
+  if(l.type === 'neu'){
+    if(l.trieb){ const from = FS_SNOW_DIRS[Math.round(l.dir / 45) % 8], lee = fsSnowLee(l.dir);
+      return {tag: 'Triebschnee', cls: 'trieb', title: `${r} · ${Math.round(l.cm)} cm, Sturm aus ${FS_SNOW_DIRS_LONG[from]}`, sub: `verfrachtet, eher in ${FS_SNOW_DIRS_LONG[lee]}hängen`, cm}; }
+    return {tag: l.multi ? 'Neuschnee, mehrere Schübe' : 'Neuschnee', cls: 'neu', title: `${r} · ${Math.round(l.cm)} cm`, sub: l.depth < 5 ? 'oberste Schicht' : l.multi ? (l.windAny ? 'gesetzt, teils mit Sturm gefallen' : 'gesetzt') : 'gesetzt', cm};
+  }
+  if(l.type === 'regen') return {tag: 'Kruste', cls: 'kruste', title: `${r} · Regen auf Schnee`, sub: l.surface ? 'an der Oberfläche, hart' : `hart, etwa ${Math.round(l.depth / 5) * 5} cm tief – Neuschnee darauf haftet schlecht`};
+  if(l.type === 'warm') return {tag: 'Kruste', cls: 'kruste', title: `${r} · warm, über 0°`, sub: l.surface ? 'Oberfläche angetaut, nachts gefroren (vor allem Südhänge)' : `Schmelzkruste, etwa ${Math.round(l.depth / 5) * 5} cm tief`};
+  if(l.type === 'kalt') return {tag: 'Lockere Schicht', cls: 'locker', title: `${r} · kalt und klar`, sub: l.surface ? 'Oberfläche wird locker und kantig – Schwachschicht, wenn es darauf schneit' : `Schwachschicht möglich, etwa ${Math.round(l.depth / 5) * 5} cm tief`};
+  if(l.type === 'reif') return {tag: 'Oberflächenreif', cls: 'locker', title: `${r} · klare, windstille Nacht`, sub: `vor dem Neuschnee, eingeschneit etwa ${Math.round(l.depth / 5) * 5} cm tief`};
+  return null;
+}
+function fsSnowSummary(m){
+  const parts = [`<b>${Math.round(m.hs / 5) * 5} cm Schnee</b> seit ${fsSnowDayLbl(m.start).replace(/\.$/, '')}`];
+  const weak = m.layers.filter(l=> (l.type === 'kalt' || l.type === 'reif') && !l.surface);
+  const crust = m.layers.filter(l=> (l.type === 'regen' || l.type === 'warm') && !l.surface);
+  const top = m.layers.filter(l=> l.type === 'neu').slice(-1)[0];
+  const ins = [];
+  if(weak.length){ const w = weak[weak.length - 1]; ins.push(`eine <b>lockere Schicht</b> vom ${fsSnowRange(w.ms0, w.ms1)} etwa ${Math.round(w.depth / 5) * 5} cm tief`); }
+  if(crust.length){ const c = crust[crust.length - 1]; ins.push(`eine <b>Kruste</b> vom ${fsSnowRange(c.ms0, c.ms1)}`); }
+  let txt = parts[0] + (ins.length ? '. Darin ' + ins.join(' und ') : '');
+  if(top && top.depth < 5) txt += `. Obenauf ${top.trieb ? '<b>Triebschnee</b>' : 'Neuschnee'} vom ${fsSnowRange(top.ms0, top.ms1)}`;
+  const sf = m.layers.filter(l=> l.surface && (l.type === 'kalt' || l.type === 'warm' || l.type === 'regen')).slice(-1)[0];
+  if(sf) txt += sf.type === 'kalt' ? '. Seit einigen Tagen kalt und klar: Die Oberfläche wird locker' : '. Die Oberfläche ist verkrustet';
+  return (txt + '.').replace(/\.\.$/, '.').replace(/\.\. /g, '. ');
+}
+function fsSnowChartSvg(m){
+  const D = m.all.slice(Math.max(0, m.all.findIndex(o=> o.ms >= m.start) - 5));
+  if(D.length < 2) return '';
+  const W = 340, Hh = 120, top = 22, bot = 100, mx = Math.max(20, ...D.map(o=> o.hs || 0));
+  const x = i=> i / (D.length - 1) * W, y = v=> bot - (v || 0) / mx * (bot - top);
+  const pts = D.map((o, i)=> x(i).toFixed(1) + ',' + y(o.hs).toFixed(1)).join(' ');
+  const ix = ms=> D.findIndex(o=> o.ms === ms);
+  let deco = ''; const lbl = [];
+  const big = m.layers.filter(l=> l.type === 'neu').sort((a, b)=> b.cm - a.cm).slice(0, 3);
+  m.layers.forEach(l=>{
+    const a = ix(l.ms0), b = ix(l.ms1); if(a < 0) return;
+    if(l.type === 'kalt' || l.type === 'reif') deco += `<rect class="w" x="${x(a).toFixed(1)}" y="${top}" width="${Math.max(3, x(b) - x(a)).toFixed(1)}" height="${bot - top}"/>`;
+    if(l.type === 'regen' || l.type === 'warm') deco += `<line class="c" x1="${x(a).toFixed(1)}" y1="${top}" x2="${x(a).toFixed(1)}" y2="${bot}"/>`;
+    if(big.includes(l) && l.cm >= 10){ const tx = Math.min(W - 30, x(b)); if(!lbl.some(v=> Math.abs(v - tx) < 34)){ lbl.push(tx); deco += `<text class="n" x="${tx.toFixed(1)}" y="${Math.max(top + 2, y(D[b].hs) - 6).toFixed(1)}">+${Math.round(l.cm)}</text>`; } }
+  });
+  const months = [];
+  D.forEach((o, i)=>{ const d = new Date(o.ms); if(d.getDate() === 1) months.push(`<text class="m" x="${x(i).toFixed(1)}" y="114">${['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'][d.getMonth()]}</text>`); });
+  return `<svg class="fs-snow-chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Schneehöhe seit Beginn der Schneedecke">
+    <line class="ax" x1="0" y1="${bot}" x2="${W}" y2="${bot}"/>${deco}
+    <polygon class="a" points="0,${bot} ${pts} ${W},${bot}"/><polyline class="l" points="${pts}"/>
+    ${months.join('')}<text class="m" x="${W}" y="114" text-anchor="end">heute</text></svg>`;
+}
+function fsSnowStoryHtml(t){
+  const p = fsTourPlace(t);
+  if(!p || !isFinite(p.lat) || !isFinite(p.lon)) return '';
+  const ele = fsBwNum(t.targetAltitude);
+  const key = (+p.lat).toFixed(3) + ',' + (+p.lon).toFixed(3) + ',' + (ele || '');
+  state._snow = state._snow || {};
+  let c = state._snow[key];
+  if(!c || (c.status === 'ok' && Date.now() - c.at > 3 * 3600e3) || (c.status === 'error' && navigator.onLine !== false && Date.now() - c.at > 120e3)){
+    const prev = c && c.status === 'ok' ? c : null;
+    c = state._snow[key] = prev || {status: 'loading'};
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + (+p.lat).toFixed(4) + '&longitude=' + (+p.lon).toFixed(4) + (ele && ele > 200 && ele < 5000 ? '&elevation=' + Math.round(ele) : '')
+      + '&hourly=temperature_2m,snowfall,rain,snow_depth,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover&past_days=92&forecast_days=1&timezone=Europe%2FZurich&timeformat=unixtime';
+    fetch(url).then(r=> r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).then(j=>{
+      state._snow[key] = {status: 'ok', at: Date.now(), m: fsSnowModel(j.hourly), ele: Math.round(j.elevation || ele || 0)};
+      fsRenderSoon();
+    }).catch(()=>{ state._snow[key] = prev || {status: 'error', at: Date.now()}; fsRenderSoon(); });
+  }
+  const head = `<h4>${fsIconHtml('snow')} Geschichte der Schneedecke</h4>`;
+  if(c.status === 'loading') return `<div class="detail-section fs-snow">${head}<p class="hint">Lädt…</p></div>`;
+  if(c.status !== 'ok' || !c.m) return `<div class="detail-section fs-snow">${head}<p class="hint">${navigator.onLine === false ? 'Offline – erscheint, sobald wieder Internet da ist.' : 'Gerade nicht verfügbar.'}</p></div>`;
+  const m = c.m, src = `<p class="fs-snow-src">Modell am Gipfel, ${fsRcFmtE(c.ele)} m · Stand ${new Date(c.at).toLocaleTimeString('de-CH', {hour: '2-digit', minute: '2-digit'})}</p>`;
+  const note = `<p class="fs-snow-note">Geschätzt aus dem Wettermodell (Open-Meteo, Modell MeteoSchweiz): Schneefall, Regen, Temperatur, Wind und Bewölkung der letzten Wochen – keine Messung am Hang. Am Hang kann die Schneedecke ganz anders sein, massgebend ist das Lawinenbulletin.</p>`;
+  if(m.none) return `<div class="detail-section fs-snow">${head}${src}<p class="fs-snow-sum">Am Gipfel liegt laut Modell kaum Schnee (${Math.round(m.hs)} cm).</p>${note}</div>`;
+  const rows = m.layers.slice().reverse().map(l=>{
+    const i = fsSnowLayerInfo(l); if(!i) return '';
+    const thin = l.type !== 'neu';
+    return `<div class="fs-snow-lr${thin ? ' thin' : ''}"><div class="sw is-${i.cls}">${!thin ? `<em>${i.cm} cm</em>` : ''}</div><div class="tx"><span class="tag is-${i.cls}">${i.tag}</span><b>${esc(i.title)}</b><span>${esc(i.sub)}</span></div></div>`;
+  }).join('');
+  return `<div class="detail-section fs-snow">${head}${src}<p class="fs-snow-sum">${fsSnowSummary(m)}</p>
+    <div class="fs-snow-layers">${rows}</div>
+    <small class="fs-snow-cap">Schneehöhe laut Modell</small>${fsSnowChartSvg(m)}${note}</div>`;
+}
 function meteoForecastWidgetHtml(lat, lon, alt, tour){
   if(!isFinite(lat) || !isFinite(lon)) return '';
   // Prognose zuerst (wichtigste Frage am Tag X), dann Rückblick, gemessen, Webcams
-  const parts = [meteoForecastOnlyHtml(lat, lon), fsConditionsHtml(lat, lon, alt), tour ? fsFirnHtml(tour) : '', tour ? fsGipfelbuchHtml(tour) : ''];
+  const parts = [meteoForecastOnlyHtml(lat, lon), fsConditionsHtml(lat, lon, alt), tour && fsSnowStoryShow(tour) ? fsSnowStoryHtml(tour) : '', tour ? fsFirnHtml(tour) : '', tour ? fsGipfelbuchHtml(tour) : ''];
   if(navigator.onLine !== false) return parts.join('');
   // Offline: statt drei Leer-Meldungen untereinander nur eine Zeile; Teile mit gespeicherten Daten bleiben
   const isEmptyOffline = (h)=>{ const txt = String(h || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); return /Offline – /.test(txt) && txt.length < 160; };
