@@ -24634,10 +24634,11 @@ document.addEventListener('change', (ev)=>{
    Lawine: Hänge 30–60°, schraffiert, wo ein Lawinenproblem des SLF-Bulletins nach Exposition und Höhe
    passt. Start vom eigenen Standort (Menü) oder per Gedrückthalten auf der Karte (Hang an diesem Punkt). */
 const FS_SCAN_Z = 14;
-const FS_SCAN_COL = {green:[63,174,90], yellow:[242,210,27], orange:[242,140,27], red:[215,38,61], darkred:[140,16,40], violet:[118,64,170], gray:[52,54,62], hatch:[120,10,30]};
+const FS_SCAN_COL = {green:[63,174,90], yellow:[242,210,27], orange:[242,140,27], red:[215,38,61], darkred:[140,16,40], violet:[118,64,170], gray:[52,54,62], hatch:[120,10,30], blue:[38,98,200]};
 const FS_SCAN_LAYERS = [
   {k:'steil', label:'Steilheit', title:'Hangneigung', legend:[['green','unter 25°'], ['yellow','25–30°'], ['orange','30–35°'], ['red','35–40°'], ['darkred','40–45°'], ['violet','45–50°'], ['gray','über 50°']]},
   {k:'lawine', label:'Lawine', title:'Anrissgelände', legend:[['yellow','30°'], ['red','45° und steiler'], ['hatch','schraffiert: Lawinenproblem von heute – Höhe und Exposition passen']]},
+  {k:'auslauf', label:'Auslauf', title:'Lawinen: Anriss und möglicher Auslauf', legend:[['red','Anrissgelände 30–60°'], ['blue','möglicher Auslauf darunter (unter 30°)']]},
   {k:'klippen', label:'Klippen', title:'Absturzgelände', legend:[['orange','50–60° – steil, kein Sturz erlaubt'], ['red','über 60° – Klippe']]},
   {k:'sonne', label:'Sonne', title:'Sonne über den Tag (heute)', legend:[]}
 ];
@@ -24789,9 +24790,56 @@ async function fsScanCompute(s){
     if(px >= x0 && px < x0 + W && py >= y0 && py < y0 + H && !isNaN(slope[i])) here = {label: lbl(i), ele: ele[i]};
   }
   const tl = fsScanLL(x0, y0, ZI), br = fsScanLL(x0 + W, y0 + H, ZI);
-  return {s, z: ZI, W, H, x0, y0, ele, slope, asp, n, n30, n35, n40, n50, here, official: useCls, fine: !!swissE,
+  const run = fsScanRunout(W, H, slope, ele, fsScanMpp(s.lat, ZI));
+  return {s, z: ZI, W, H, x0, y0, ele, slope, asp, n, n30, n35, n40, n50, here, official: useCls, fine: !!swissE, run: run.run, nRun: run.nRun,
     steep: maxI >= 0 ? {label: lbl(maxI), ele: ele[maxI], asp: asp[maxI]} : null,
     coords: [[tl[1], tl[0]], [br[1], tl[0]], [br[1], br[0]], [tl[1], br[0]]]};
+}
+/* Möglicher Auslauf von Lawinen (Faustregel Pauschalgefälle): von jedem Anrissgelände (30–60°, nicht vereinzelt) hangabwärts;
+   eine Stelle ist erreicht, solange sie unter der Linie mit 24° Gefälle ab dem Anriss liegt (entlang des Wegs gemessen).
+   Gerechnet von oben nach unten über die Höhe; Fluss zu den tieferen Nachbarn, die fast so steil abfallen wie der steilste
+   (sonst läuft es seitlich breit). Grosse Lawinen können weiter reichen; Hänge ausserhalb des Rahmens fehlen.
+   run: 0 = nichts, 1 = Anriss, 2 = Auslauf (unter 30°). */
+const FS_SCAN_ALPHA = 24;
+function fsScanRunout(W, H, slope, ele, cell){
+  const n = W * H, TA = Math.tan(FS_SCAN_ALPHA * Math.PI / 180);
+  const E = new Float32Array(n).fill(-1e9), run = new Uint8Array(n);
+  const NB = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([dx, dy])=> ({dx, dy, d: Math.hypot(dx, dy) * cell}));
+  const idx = [];
+  for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){
+    const i = y * W + x, sl = slope[i], e = ele[i];
+    if(isNaN(e) || isNaN(sl)) continue;
+    idx.push(i);
+    if(sl < 30 || sl >= 60) continue;
+    let c = 0;
+    for(const q of NB){ const xx = x + q.dx, yy = y + q.dy; if(xx >= 0 && yy >= 0 && xx < W && yy < H && slope[yy * W + xx] >= 30) c++; }
+    if(c >= 4){ run[i] = 1; E[i] = e; }
+  }
+  const order = Uint32Array.from(idx).sort((a, b)=> ele[b] - ele[a]);
+  let nRun = 0;
+  const gr = new Float32Array(8);
+  for(let o = 0; o < order.length; o++){
+    const i = order[o], e = ele[i];
+    if(E[i] < e - 0.01) continue; // nicht erreicht
+    if(!run[i] && slope[i] < 30){ run[i] = 2; nRun++; }
+    const x = i % W, y = (i - x) / W;
+    let gmax = 0;
+    for(let k = 0; k < 8; k++){
+      const q = NB[k], xx = x + q.dx, yy = y + q.dy;
+      gr[k] = -1;
+      if(xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+      const ej = ele[yy * W + xx];
+      if(isNaN(ej) || ej >= e) continue;
+      gr[k] = (e - ej) / q.d; if(gr[k] > gmax) gmax = gr[k];
+    }
+    if(gmax <= 0) continue;
+    for(let k = 0; k < 8; k++){
+      if(gr[k] < gmax * 0.5) continue;
+      const q = NB[k], j = (y + q.dy) * W + x + q.dx, ej = E[i] - TA * q.d;
+      if(ej > E[j]) E[j] = ej;
+    }
+  }
+  return {run, nRun};
 }
 function fsScanInProblem(res, i){
   const probs = res.probs || [];
@@ -24919,6 +24967,9 @@ function fsScanImage(res, k){
         const x = i % W, y = (i - x) / W;
         if(fsScanInProblem(res, i)){ hits++; if((x + y) % 6 < 2){ c = C.hatch; al = 255; } }
       }
+    }else if(k === 'auslauf' && res.run){
+      const r = res.run[i];
+      if(r === 1){ c = C.red; al = 150; } else if(r === 2){ c = C.blue; al = 235; }
     }else if(k === 'klippen'){
       if(sl >= 60){ c = C.red; al = 250; } else if(sl >= 50){ c = C.orange; al = 245; }
     }else if(k === 'sonne' && res.sun){
@@ -25340,7 +25391,7 @@ function fsScanWireReadout(map, res){
     if(isNaN(sl)) return;
     const el = res.ele[i], as = res.asp[i];
     const slTxt = sl >= 50 ? 'über 50°' : sl >= 30 ? (Math.floor(sl / 5) * 5) + '–' + (Math.floor(sl / 5) * 5 + 5) + '°' : Math.round(sl) + '°';
-    const parts = [isNaN(el) ? '' : fsRcFmtE(el) + ' m', slTxt, isNaN(as) || sl < 3 ? '' : (FS_RC_ASP_LONG[fsScanDir(as)] || fsScanDir(as))].filter(Boolean);
+    const parts = [isNaN(el) ? '' : fsRcFmtE(el) + ' m', slTxt, isNaN(as) || sl < 3 ? '' : (FS_RC_ASP_LONG[fsScanDir(as)] || fsScanDir(as)), res.run && res.run[i] === 2 ? 'möglicher Auslauf' : ''].filter(Boolean);
     const d = document.createElement('button'); d.type = 'button'; d.className = 'fs-scan-read';
     d.innerHTML = '<i></i><span>' + esc(parts.join(' · ')) + '</span>';
     d.addEventListener('click', (ev)=>{ ev.stopPropagation(); clear(); });
@@ -25459,6 +25510,8 @@ function fsScanCardHtml(res, k){
       : `Sonne heute über dem Horizont ${sun.rise}–${sun.set}. Im Scan im Mittel <b>${sun.avgH.toFixed(1).replace('.0', '')} h</b> Sonne`
         + (sun.nowPct != null ? `, jetzt <b>${sun.nowPct} %</b> der Fläche in der Sonne.` : '.') + ' Wichtig für Firn, Nassschnee und Harschdeckel.';
   }
+  if(k === 'auslauf') facts = res.nRun ? `Möglicher Auslauf in flacherem Gelände: <b>${pct(res.nRun)}</b> der Fläche. Auch wo es flach ist, kann eine Lawine von oben hierher reichen.`
+    : 'Im Ausschnitt kein Auslauf unter 30° unterhalb von Anrissgelände.';
   if(k === 'klippen') facts = res.n50 ? `Steiler als 50°: <b>${pct(res.n50)}</b> der Fläche.` : 'Kein Gelände steiler als 50° im Ausschnitt.';
   let lawine = '';
   if(k === 'lawine'){
@@ -25476,6 +25529,7 @@ function fsScanCardHtml(res, k){
   return `<div class="fs-scan-stats">${stats.map(([v, l])=> `<div><b>${esc(v)}</b><small>${esc(l)}</small></div>`).join('')}</div>
     ${legendHtml}
     ${lawine}<p class="fs-scan-facts">${facts}</p>
+    ${k === 'auslauf' ? `<p class="fs-scan-note">Geschätzt nach einer Faustregel (Linie mit ${FS_SCAN_ALPHA}° Gefälle ab dem Anriss), aus dem Gelände – keine Vorhersage. Grosse Lawinen können weiter reichen, Hänge ausserhalb des Rahmens sind nicht berücksichtigt.</p>` : ''}
     <p class="fs-scan-note">${res.official ? 'Neigung ab 30° aus swisstopo (swissALTI3D, 2 m), flacher, Exposition und Klippen aus ' + (res.fine ? 'dem swisstopo-Gelände (über rund 15 m gemittelt)' : 'dem Höhenmodell (ca. 30 m)') : 'Aus dem Höhenmodell gerechnet (ca. 30 m)'} – kleine Rinnen und Wechten fehlen.${k === 'sonne' ? ' Schatten aus dem Gelände bis 8 km, ohne Wolken, Bäume und Gebäude.' : ''} Ersetzt Bulletin und eigene Beurteilung nicht.</p>`;
 }
 
