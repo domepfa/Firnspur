@@ -3567,7 +3567,7 @@ if(isLoggedIn()){
 
 if('serviceWorker' in navigator){
   window.addEventListener('load', ()=>{
-    navigator.serviceWorker.register('./sw.js').catch(()=>{
+    navigator.serviceWorker.register('./sw.js').then(fsSwWatch).catch(()=>{
       dlog('Service Worker konnte nicht registriert werden (Offline-Modus evtl. eingeschränkt).', 'err');
     });
   });

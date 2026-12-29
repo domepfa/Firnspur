@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bergtouren-shell-v416';
+const CACHE_NAME = 'bergtouren-shell-v417';
 const SHELL_ASSETS = [
   './', './index.html', './fixseil.html', './wandern.html', './0-shared.js', './0-ski-wandern.js', './look.css', './0-geo-ch.js',
   './manifest.json', './manifest-fixseil.json', './manifest-wandern.json', './wandern-hero.jpg',
@@ -20,7 +20,6 @@ const SHELL_ASSETS = [
 // und Datei kurz im Cache ab und leitet dann auf die eigentliche App weiter, die sie dort
 // wieder abholt (siehe checkSharedContent() in 0-shared.js).
 const SHARE_CACHE = 'share-target-v1';
-let fromCacheUntil = 0; // siehe fetch: Start aus dem Speicher bei schwachem Netz
 
 async function handleShareTarget(request, redirectPage){
   try{
@@ -59,7 +58,8 @@ self.addEventListener('install', (e) => {
       // Dateiname), werden die übrigen trotzdem gecacht statt gar nichts.
       return Promise.allSettled(
         SHELL_ASSETS.filter((url) => !isLibUrl(url)).map((url) =>
-          cache.add(url).catch((err) => console.warn('SW: konnte nicht cachen:', url, err))
+          // cache: 'reload' – am HTTP-Speicher des Browsers vorbei, sonst landet eine ältere Datei in der neuen Version
+          cache.add(new Request(url, {cache: 'reload'})).catch((err) => console.warn('SW: konnte nicht cachen:', url, err))
         )
       );
     })
@@ -109,39 +109,23 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // "Netzwerk zuerst": immer die neueste Version vom Server holen, wenn
-  // Internet da ist. Nur bei fehlender Verbindung auf den Zwischenspeicher
-  // zurückgreifen (Offline-Fallback). Verhindert, dass nach einem Update
-  // noch kurzzeitig eine alte, zwischengespeicherte Version angezeigt wird.
-  // Schwaches Netz (Berg): antwortet die Seite selbst nicht innert 4 s, startet die App aus dem
-  // Speicher – und dann für diesen Start ALLE Dateien aus dem Speicher (nie alte und neue gemischt).
-  // Eine verspätete Antwort wird in dem Fall nicht abgelegt (sonst nächster Start gemischt).
+  // Eigene Dateien: «Speicher zuerst». Die App startet sofort aus dem Speicher, auch bei schwachem Netz am Berg.
+  // Neue Versionen kommen über sw.js: bei jeder Änderung wird CACHE_NAME hochgezählt, der Browser lädt sw.js
+  // beim Öffnen am Speicher vorbei neu, installiert die neue Version komplett (install) und übernimmt (activate).
+  // Die Seite merkt das (controllerchange) und lädt beim nächsten Zurückkommen neu bzw. auf Knopfdruck.
+  // Im Hintergrund nichts nachladen: sonst stünden alte und neue Dateien gemischt im selben Speicher.
   const isNav = e.request.mode === 'navigate';
   const net = () => fetch(isNav
       ? new Request(e.request.url, {cache: 'no-cache', credentials: 'same-origin'})
       : new Request(e.request, {cache: 'no-cache'}));
   const store = (res) => {
     // Nur gültige Antworten ablegen: eine Fehlerseite (404/500) würde sonst offline die App ersetzen
-    if ((res.ok || res.type === 'opaque') && !(Date.now() < fromCacheUntil)) caches.open(CACHE_NAME).then((cache) => cache.put(e.request, res.clone()));
+    if (res.ok || res.type === 'opaque') caches.open(CACHE_NAME).then((cache) => cache.put(e.request, res.clone()));
     return res;
   };
-  if (!isNav && Date.now() < fromCacheUntil) {
-    e.respondWith(caches.match(e.request).then((hit) => hit || net()));
-    return;
-  }
-  if (isNav) {
-    // Offline gilt jede Adresse der Seite (z. B. index.html?d=hoch nach der Weiterleitung von fixseil.html),
-    // auch wenn genau diese Adresse noch nie online geladen wurde
-    const anyMatch = () => caches.match(e.request).then((hit) => hit || caches.match(e.request, {ignoreSearch: true}));
-    e.respondWith(anyMatch().then((cached) => {
-      const n = net().then(store);
-      n.catch(() => {}); // verspätet fehlgeschlagen: egal, Speicher wurde schon geliefert
-      if (!cached) return n.catch(() => anyMatch());
-      let timer;
-      const slow = new Promise((resolve) => { timer = setTimeout(() => { fromCacheUntil = Date.now() + 20000; resolve(cached); }, 4000); });
-      return Promise.race([n.then((r) => { clearTimeout(timer); return r; }, () => { clearTimeout(timer); return cached; }), slow]);
-    }));
-    return;
-  }
-  e.respondWith(net().then(store).catch(() => caches.match(e.request)));
+  // Offline gilt jede Adresse der Seite (z. B. index.html?d=hoch nach der Weiterleitung von fixseil.html)
+  const hit = isNav
+    ? caches.match(e.request).then((h) => h || caches.match(e.request, {ignoreSearch: true}))
+    : caches.match(e.request);
+  e.respondWith(hit.then((h) => h || net().then(store)).catch(() => caches.match(e.request, {ignoreSearch: true})));
 });

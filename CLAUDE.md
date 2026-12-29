@@ -31,7 +31,9 @@ aus anderen Apps übernehmen.
 - Zeitgrenze für Abrufe (Anfang von `0-shared.js`, `FS_FETCH_TIMEOUT` 20 s, grosse Dateien 60 s): `window.fetch` bricht GET-Abrufe an fremde Server
   ohne eigenes Abbrechen ab; nicht betroffen: eigene Seite, Firebase, Schreiben, Request-Objekte (MapLibre). Meldung über `fsNetFailText` («Netz zu schwach – …»).
 - `look.css`: gemeinsamer Look. `0-geo-ch.js`: statische Geodaten für den Kartenstreifen.
-- `sw.js`: Offline-Speicher (Netz zuerst, offline gilt jede Adresse der Seite).
+- `sw.js`: Offline-Speicher, eigene Dateien «Speicher zuerst» (sofortiger Start; offline gilt jede Adresse der Seite). Neue Version nur über
+  hochgezählte `CACHE_NAME` (install lädt am HTTP-Speicher vorbei); die Seite meldet sie (`fsSwWatch`: Leiste «Neue Version» `fs-update-bar`,
+  beim Zurückkommen in die App automatisch neu laden, ausser ein Formular/Planer ist offen oder es gibt ungespeicherte Änderungen, `fsSwBusy`).
 - `beta/`: alte Testkopie, wird nicht mehr gepflegt (nicht dort bauen, `promote-beta.sh` nicht mehr benutzen).
 
 ## Code finden (statt ganze Dateien lesen)
