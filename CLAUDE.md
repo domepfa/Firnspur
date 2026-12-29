@@ -28,6 +28,8 @@ aus anderen Apps übernehmen.
   Tourenzettel, Icons …). Gross, gezielt suchen statt ganz lesen.
 - `0-ski-wandern.js`: Code, den nur Skitour und Wandern brauchen (Ansichten, Formulare für Hütten
   und Gebiete, Abgeschlossen, Export/Import, render).
+- Zeitgrenze für Abrufe (Anfang von `0-shared.js`, `FS_FETCH_TIMEOUT` 20 s, grosse Dateien 60 s): `window.fetch` bricht GET-Abrufe an fremde Server
+  ohne eigenes Abbrechen ab; nicht betroffen: eigene Seite, Firebase, Schreiben, Request-Objekte (MapLibre). Meldung über `fsNetFailText` («Netz zu schwach – …»).
 - `look.css`: gemeinsamer Look. `0-geo-ch.js`: statische Geodaten für den Kartenstreifen.
 - `sw.js`: Offline-Speicher (Netz zuerst, offline gilt jede Adresse der Seite).
 - `beta/`: alte Testkopie, wird nicht mehr gepflegt (nicht dort bauen, `promote-beta.sh` nicht mehr benutzen).
