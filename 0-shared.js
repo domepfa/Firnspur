@@ -5,6 +5,41 @@
    Stelle gepflegt werden müssen.
    ================================================================= */
 
+/* ================= Zeitgrenze für Abrufe =================
+   Am Berg ist das Netz oft so schwach, dass ein Abruf nie fertig wird – dann blieb «Lädt…» für immer stehen.
+   Jeder GET-Abruf an fremde Server ohne eigenes Abbrechen (MapLibre bringt eines mit) wird nach FS_FETCH_TIMEOUT
+   abgebrochen; die Stellen zeigen dann ihre Meldung «nicht verfügbar» und versuchen es später wieder.
+   Ausgenommen: eigene Seite, Firebase (Daten, Anmeldung, Fotos), Schreiben/Hochladen (nicht GET). Grosse Dateien länger. */
+const FS_FETCH_TIMEOUT = 20000;
+const FS_FETCH_SLOW = [/(^|\.)data\.geo\.admin\.ch$/, /(^|\.)unpkg\.com$/, /(^|\.)rgw\.cscs\.ch$/];
+const FS_FETCH_NONE = [/firebaseio\.com$/, /firebasedatabase\.app$/, /firebasestorage\.(googleapis\.com|app)$/, /(^|\.)identitytoolkit\.googleapis\.com$/, /(^|\.)securetoken\.googleapis\.com$/, /cloudfunctions\.net$/, /\.run\.app$/];
+let fsFetchTimeoutAt = 0;   // letzter Abbruch wegen Zeitgrenze (für die Meldung «Netz zu schwach»)
+(function(){
+  if(typeof window === 'undefined' || !window.fetch || window.fetch._fsTimeout || typeof AbortController === 'undefined') return;
+  const orig = window.fetch.bind(window);
+  const wrapped = function(input, init){
+    try{
+      const req = (typeof Request !== 'undefined' && input instanceof Request) ? input : null;
+      const method = String((init && init.method) || (req && req.method) || 'GET').toUpperCase();
+      // Request-Objekte (MapLibre u. a.) bringen ihr eigenes Abbrechen mit: nicht anfassen
+      if(req || method !== 'GET' || (init && init.signal)) return orig(input, init);
+      const url = new URL(req ? req.url : String(input), location.href);
+      if(!/^https?:$/.test(url.protocol) || url.origin === location.origin || FS_FETCH_NONE.some(r=> r.test(url.hostname))) return orig(input, init);
+      const ms = FS_FETCH_SLOW.some(r=> r.test(url.hostname)) ? 60000 : FS_FETCH_TIMEOUT;
+      const ac = new AbortController();
+      const tm = setTimeout(()=>{ fsFetchTimeoutAt = Date.now(); ac.abort(new DOMException('Zeitüberschreitung', 'TimeoutError')); }, ms);
+      return orig(input, Object.assign({}, init || {}, {signal: ac.signal})).finally(()=> clearTimeout(tm));
+    }catch(e){ return orig(input, init); }
+  };
+  wrapped._fsTimeout = true;
+  window.fetch = wrapped;
+})();
+// Text für «nicht verfügbar»: offline, Netz zu schwach (eben abgebrochen) oder sonst
+function fsNetFailText(what){
+  if(navigator.onLine === false) return 'Offline – ' + what + ' erscheint, sobald wieder Internet da ist.';
+  if(Date.now() - fsFetchTimeoutAt < 60e3) return 'Netz zu schwach – ' + what + ' kommt, sobald der Empfang besser ist.';
+  return what.charAt(0).toUpperCase() + what.slice(1) + ' gerade nicht verfügbar.';
+}
 /* ================= Debug-Log ================= */
 let debugLog = [];
 let debugPanelOpen = false;
@@ -16975,7 +17010,7 @@ function fsSnowStoryHtml(t){
   }
   const head = `<h4>${fsIconHtml('snow')} Geschichte der Schneedecke</h4>`;
   if(c.status === 'loading') return `<div class="detail-section fs-snow">${head}<p class="hint">Lädt…</p></div>`;
-  if(c.status !== 'ok' || !c.m) return `<div class="detail-section fs-snow">${head}<p class="hint">${navigator.onLine === false ? 'Offline – erscheint, sobald wieder Internet da ist.' : 'Gerade nicht verfügbar.'}</p></div>`;
+  if(c.status !== 'ok' || !c.m) return `<div class="detail-section fs-snow">${head}<p class="hint">${fsNetFailText('die Geschichte der Schneedecke')}</p></div>`;
   const m = c.m, src = `<p class="fs-snow-src">Modell am Gipfel, ${fsRcFmtE(c.ele)} m · Stand ${new Date(c.at).toLocaleTimeString('de-CH', {hour: '2-digit', minute: '2-digit'})}</p>`;
   const note = `<p class="fs-snow-note">Geschätzt aus dem Wettermodell (Open-Meteo, Modell MeteoSchweiz): Schneefall, Regen, Temperatur, Wind und Bewölkung der letzten Wochen – keine Messung am Hang. Am Hang kann die Schneedecke ganz anders sein, massgebend ist das Lawinenbulletin.</p>`;
   if(m.none) return `<div class="detail-section fs-snow">${head}${src}<p class="fs-snow-sum">Am Gipfel liegt laut Modell kaum Schnee (${Math.round(m.hs)} cm).</p>${note}</div>`;
@@ -17098,7 +17133,7 @@ function fsBergwetterHtml(t){
   }
   const head = '<h4>Wetter</h4>' + (c.snap ? `<p class="hint fs-cond-offline">Für unterwegs gespeichert – Stand ${esc(new Date(c.at).toLocaleString('de-CH', {weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}))}</p>` : '');
   if(c.status === 'loading') return `<div class="detail-section fs-bw">${head}<p class="hint">Lädt…</p></div>`;
-  if(c.status !== 'ok') return `<div class="detail-section fs-bw">${head}<p class="hint">${navigator.onLine === false ? 'Offline – das Bergwetter erscheint, sobald wieder Internet da ist.' : 'Bergwetter gerade nicht verfügbar.'}</p></div>`;
+  if(c.status !== 'ok') return `<div class="detail-section fs-bw">${head}<p class="hint">${fsNetFailText('das Bergwetter')}</p></div>`;
   const now = new Date();
   let day = state._bwDay != null ? state._bwDay : (now.getHours() >= 17 ? 1 : 0);
   if(day > 4) day = 0;
