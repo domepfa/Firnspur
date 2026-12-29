@@ -15301,7 +15301,7 @@ function fsDangerAt(lat, lon, data){
   }
   return null;
 }
-function fsConditionsHtml(lat, lon, alt){
+function fsConditionsHtml(lat, lon, alt, acc){
   state._cond = state._cond || {};
   const key = lat.toFixed(3) + ',' + lon.toFixed(3) + ',' + (alt || '');
   let c = state._cond[key];
@@ -15318,7 +15318,7 @@ function fsConditionsHtml(lat, lon, alt){
       fsRenderSoon();
     });
   }
-  if(c.status !== 'ok') return `<div class="detail-section fs-cond"><h4>Bedingungen</h4><p class="hint">Lädt…</p></div>`;
+  if(c.status !== 'ok') return acc ? {cond: '<p class="hint">Lädt…</p>'} : `<div class="detail-section fs-cond"><h4>Bedingungen</h4><p class="hint">Lädt…</p></div>`;
   const parts = [];
   // Zusammenfassung
   const d = c.om && c.om.daily;
@@ -15358,6 +15358,12 @@ function fsConditionsHtml(lat, lon, alt){
   const sameSt = msNs && msNs.v > 0 && rainNear && rainNear.name === msNs.name; // dieselbe Station: eine Zeile
   if(msNs && msNs.v > 0) rows.push([`${esc(msNs.name)} <small>MeteoSchweiz · ${fsFmtKm(msNs.d)}</small>`, `${Math.round(msNs.v)} cm Neuschnee${sameSt ? ' · ' + rainNear.v.toFixed(1) + ' mm' : ''} in 24 h`]);
   if(rainNear && !sameSt) rows.push([`${esc(rainNear.name)} <small>${rainNear.src} · ${fsFmtKm(rainNear.d)}</small>`, `${rainNear.v.toFixed(1)} mm in 24 h`]);
+  if(acc){
+    const plain = h=> String(h || '').replace(/<small>.*?<\/small>/g, '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+    return {cond: `<div class="detail-section fs-cond">${parts.join('')}</div>`, condSub: plain(sent).replace(/\..*$/, ''),
+      meas: rows.length ? `<div class="detail-section fs-cond">${rows.map(r=> `<div class="fs-cond-row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div>` : '',
+      measSub: rows.length ? plain(rows[0][0]) + ': ' + plain(rows[0][1]) : '', slf: slfBox};
+  }
   if(rows.length) parts.push(`<p class="fs-cond-h">Gemessen in der Nähe</p>` + rows.map(r=> `<div class="fs-cond-row"><span>${r[0]}</span><b>${r[1]}</b></div>`).join(''));
   if(slfBox) parts.push(slfBox); // Bulletin nach Schnee (Grafik und Messungen)
   // Webcams
@@ -17062,7 +17068,20 @@ function fsSnowStoryHtml(t){
 }
 function meteoForecastWidgetHtml(lat, lon, alt, tour){
   if(!isFinite(lat) || !isFinite(lon)) return '';
-  // Tour: Prognose steht schon oben unter den Webcams (fsBergwetterHtml); sonst hier zuerst die Prognose am Ort
+  // Tour: oben «Lage heute» (fsBergwetterHtml), hier alle Abschnitte aufklappbar mit Kurzzeile (fsAcc)
+  if(tour){
+    const cp = fsConditionsHtml(lat, lon, alt, true), sl = fsLageSlf(tour, 0);
+    const snowOn = fsSnowStoryShow(tour), firn = fsFirnHtml(tour), sm = snowOn ? fsSnowCache(tour) : null;
+    const firnDay = (firn.match(/· (heute|morgen)<\/h4>/) || [])[1];
+    const bwSites = fsBwSites(tour).map(x=> x.label).join(', ');
+    return fsAcc('bw', 'Wetter · Stunden', bwSites, fsBergwetterHtml(tour, 'hours'), true)
+      + fsAcc('slf', 'Lawinenbulletin SLF', sl ? sl.txt + (sl.probs[0] ? ' · ' + sl.probs[0].type : '') : '', cp.slf, true)
+      + fsAcc('cond', 'Bedingungen', cp.condSub, cp.cond)
+      + fsAcc('meas', 'Gemessen in der Nähe', cp.measSub, cp.meas)
+      + (snowOn ? fsAcc('snow', 'Geschichte der Schneedecke', sm ? fsSnowShort(sm) : '', fsSnowStoryHtml(tour)) : '')
+      + fsAcc('firn', 'Sonne und Firn' + (firnDay ? ' · ' + firnDay : ''), fsFirnShort(tour), firn)
+      + fsAcc('gb', 'Berichte anderer', 'Gipfelbuch', fsGipfelbuchHtml(tour));
+  }
   const parts = [tour ? '' : fsBergwetterAtHtml(lat, lon, alt), fsConditionsHtml(lat, lon, alt), tour && fsSnowStoryShow(tour) ? fsSnowStoryHtml(tour) : '', tour ? fsFirnHtml(tour) : '', tour ? fsGipfelbuchHtml(tour) : ''];
   if(navigator.onLine !== false) return parts.join('');
   // Offline: statt drei Leer-Meldungen untereinander nur eine Zeile; Teile mit gespeicherten Daten bleiben
@@ -17151,7 +17170,7 @@ function fsBergwetterAtHtml(lat, lon, ele){
   const e = fsBwNum(ele);
   return fsBergwetterHtml({id: 'at:' + (+lat).toFixed(3) + ',' + (+lon).toFixed(3), _bwHere: true, targetAltitude: e || '', points: [{category: 'gipfel', lat: +lat, lon: +lon}]});
 }
-function fsBergwetterHtml(t){
+function fsBergwetterHtml(t, part){
   if(!t || !t.id) return '';
   const sites = fsBwSites(t);
   if(!sites.length) return '';
@@ -17168,9 +17187,11 @@ function fsBergwetterHtml(t){
       fsRenderSoon();
     }).catch(()=>{ state._bw[key] = prev || {status:'error', at: Date.now()}; fsRenderSoon(); });
   }
-  const head = '<h4>Wetter</h4>' + (c.snap ? `<p class="hint fs-cond-offline">Für unterwegs gespeichert – Stand ${esc(new Date(c.at).toLocaleString('de-CH', {weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}))}</p>` : '');
-  if(c.status === 'loading') return `<div class="detail-section fs-bw">${head}<p class="hint">Lädt…</p></div>`;
-  if(c.status !== 'ok') return `<div class="detail-section fs-bw">${head}<p class="hint">${fsNetFailText('das Bergwetter')}</p></div>`;
+  const lage = !t._bwHere && part !== 'hours';
+  const head = (part === 'hours' ? '' : lage ? '<h4>Lage heute</h4>' : '<h4>Wetter</h4>') + (c.snap ? `<p class="hint fs-cond-offline">Für unterwegs gespeichert – Stand ${esc(new Date(c.at).toLocaleString('de-CH', {weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit'}))}</p>` : '');
+  const cls = lage ? 'fs-bw fs-lage' : 'fs-bw';
+  if(c.status === 'loading') return `<div class="detail-section ${cls}">${head}<p class="hint">Lädt…</p></div>`;
+  if(c.status !== 'ok') return `<div class="detail-section ${cls}">${head}<p class="hint">${fsNetFailText('das Bergwetter')}</p></div>`;
   const now = new Date();
   let day = state._bwDay != null ? state._bwDay : (now.getHours() >= 17 ? 1 : 0);
   if(day > 4) day = 0;
@@ -17189,6 +17210,7 @@ function fsBergwetterHtml(t){
     return `<button type="button" data-bw-day="${i}" class="${i === day ? 'on' : ''}" aria-pressed="${i === day}"><span class="d">${lab(i)}</span>${fsIconHtml(fsWxCodeIcon(code))}<b>${Math.round(Math.max(...tt))}°<small> / ${Math.round(Math.min(...tt))}°</small></b><span class="w">${Math.round(wmax)} km/h</span><span class="p">${wet || '&nbsp;'}</span></button>`;
   };
   const tabs = `<div class="fs-bw-days fs-bw-5">${[0, 1, 2, 3, 4].map(dayCell).join('')}</div>`;
+  if(lage) return fsLageCardHtml(t, c, day, tabs, lab(day));
   const top = c.rows[0];
   const sum = fsBwSummary(top, day);
   const anyPr = c.rows.some(r=> fsBwDayIdx(r.H, day).some(i=> (r.H.precipitation[i] || 0) >= 0.2));
@@ -17203,7 +17225,7 @@ function fsBergwetterHtml(t){
     <div class="h"></div>${FS_BW_HOURS.map(h=> `<div class="h">${h}</div>`).join('')}
     ${c.rows.map(r=> `<div class="lab">${esc(r.label)}<small>${r.ele != null ? Math.round(r.ele) + ' m' : ''}</small></div>${FS_BW_HOURS.map(h=> cell(r, h)).join('')}`).join('')}
   </div>`;
-  return `<div class="detail-section fs-bw">${head}${tabs}${sum ? `<p class="fs-bw-sum">${sum}</p>` : ''}${grid}
+  return `<div class="detail-section fs-bw">${head}${part === 'hours' ? '' : tabs}${sum ? `<p class="fs-bw-sum">${part === 'hours' ? '<b>' + lab(day) + ':</b> ' : ''}${sum}</p>` : ''}${grid}
     <p class="wx-src">Uhrzeit oben · Temperatur · Wind${anyPr ? ' · Niederschlag der letzten 3 h' : ''}. Open-Meteo (Modell MeteoSchweiz), gerechnet für die jeweilige Höhe – Modellwerte.</p></div>`;
 }
 document.addEventListener('click', (e)=>{
@@ -17212,6 +17234,138 @@ document.addEventListener('click', (e)=>{
   state._bwDay = +b.getAttribute('data-bw-day');
   render(); if(window.__fsCondRedraw) window.__fsCondRedraw();
 }, true); // Capture: Fenster stoppen Klicks (data-stop)
+/* ===== Lage heute (Tour) und aufklappbare Abschnitte =====
+   Oben in der Tour eine Karte mit den 5 Tagen und je einer Zeile Wetter, Lawinen, Schnee, Firn für den gewählten Tag
+   (Daten aus denselben Abrufen wie die Abschnitte im Reiter Wetter). Zeile antippen = Abschnitt im Reiter Wetter aufklappen.
+   Abschnitte im Reiter Wetter: <details> mit Kurzzeile; offen/zu merkt das Gerät (fs-wx-acc). */
+function fsAccState(){ try{ return JSON.parse(localStorage.getItem('fs-wx-acc') || '{}') || {}; }catch(e){ return {}; } }
+function fsAcc(key, title, sub, html, defOpen){
+  if(!html || !String(html).trim()) return '';
+  const st = fsAccState(), open = key in st ? !!st[key] : !!defOpen;
+  return `<details class="fs-acc" data-acc="${key}"${open ? ' open' : ''}><summary><span class="tx"><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</span>${fsIconHtml('chevdown')}</summary><div class="fs-acc-body">${html}</div></details>`;
+}
+document.addEventListener('toggle', (e)=>{
+  const d = e.target;
+  if(!d || !d.matches || !d.matches('details.fs-acc')) return;
+  const st = fsAccState();
+  if(st[d.dataset.acc] === d.open) return;
+  st[d.dataset.acc] = d.open;
+  try{ localStorage.setItem('fs-wx-acc', JSON.stringify(st)); }catch(err){}
+}, true);
+document.addEventListener('click', (e)=>{
+  const b = e.target && e.target.closest && e.target.closest('[data-acc-go]');
+  if(!b) return;
+  const root = b.closest('.modal') || document;
+  const d = root.querySelector('details.fs-acc[data-acc="' + b.getAttribute('data-acc-go') + '"]');
+  if(!d) return;
+  e.preventDefault(); e.stopPropagation();
+  d.open = true;
+  d.scrollIntoView({behavior: 'smooth', block: 'start'});
+}, true);
+const FS_LAGE_LVL = ['', 'Gering', 'Mässig', 'Erheblich', 'Gross', 'Sehr gross'];
+// Lawinen für einen Tag (0 = heute): Bulletin, das an diesem Tag gilt, sonst Ausblick aus der Entwicklung
+function fsLageSlf(t, day){
+  if(!t || !fsSnowStoryShow(t) || !fsTourBulNow(t)) return null;
+  const p = fsTourPlace(t), cc = fsCardSlf.get(p.lat.toFixed(2) + ',' + p.lon.toFixed(2));
+  if(!cc || cc.status !== 'ok' || !cc.r) return null;
+  const D = new Date(Date.now() + day * 864e5).toLocaleDateString('sv-SE', {timeZone: 'Europe/Zurich'});
+  const dOf = b=> new Date(b.end.getTime() - 60000).toLocaleDateString('sv-SE', {timeZone: 'Europe/Zurich'});
+  const b = [cc.r.cur, cc.r.next].find(x=> x && x.ratings && x.ratings.length && dOf(x) === D);
+  if(b){
+    const r0 = b.ratings[0], rk = b === cc.r.cur ? fsTourRisk(t, b) : null, rkI = rk && FS_RISK[rk.lvl];
+    return {level: r0.level, sub: r0.sub, color: r0.color, label: r0.label, risk: rkI ? rk.lvl : '', riskTxt: rkI ? rkI.label : '',
+      probs: fsRcSlfProblems(b), txt: fsSlfLevelTxt(r0.level, r0.sub) + ' ' + r0.label};
+  }
+  const any = cc.r.cur || cc.r.next, ev = any && (any.evo || []).find(x=> x.date === D && x.level);
+  return ev ? {level: ev.level, sub: ev.sub, color: ev.color, label: FS_LAGE_LVL[ev.level] || '', probs: [], outlook: true, txt: fsSlfLevelTxt(ev.level, ev.sub) + ' ' + (FS_LAGE_LVL[ev.level] || '')} : null;
+}
+function fsLageProbTxt(pr){
+  const asp = pr.aspects.length >= 8 ? 'alle Expositionen' : pr.aspects.map(x=> FS_SLF_ASPECTS[x] || x).join('/');
+  return [pr.type, asp, pr.lower ? 'über ' + pr.lower + ' m' : pr.upper ? 'unter ' + pr.upper + ' m' : ''].filter(Boolean).join(' ');
+}
+// Schneedecke aus dem Abruf von fsSnowStoryHtml (ohne neuen Abruf)
+function fsSnowCache(t){
+  const p = fsTourPlace(t);
+  if(!p || !isFinite(p.lat)) return null;
+  const c = (state._snow || {})[(+p.lat).toFixed(3) + ',' + (+p.lon).toFixed(3) + ',' + (fsBwNum(t.targetAltitude) || '')];
+  return c && c.status === 'ok' ? c.m : null;
+}
+function fsSnowShort(m){
+  if(!m) return '';
+  if(m.none) return 'Am Gipfel kaum Schnee laut Modell';
+  const out = [Math.round(m.hs / 5) * 5 + ' cm Schnee'];
+  const weak = m.layers.filter(l=> (l.type === 'kalt' || l.type === 'reif') && !l.surface).slice(-1)[0];
+  const crust = m.layers.filter(l=> (l.type === 'regen' || l.type === 'warm') && !l.surface).slice(-1)[0];
+  const top = m.layers.filter(l=> l.type === 'neu').slice(-1)[0];
+  if(weak) out.push('lockere Schicht etwa ' + Math.round(weak.depth / 5) * 5 + ' cm tief');
+  if(crust) out.push('Kruste vom ' + fsSnowRange(crust.ms0, crust.ms1));
+  if(top && top.trieb && top.depth < 5) out.push('obenauf Triebschnee');
+  return out.join(', ');
+}
+// Neuschnee/Niederschlag der letzten 3 Tage aus dem Abruf von fsConditionsHtml
+function fsLageCond(t){
+  const p = fsTourPlace(t);
+  if(!p || !isFinite(p.lat)) return null;
+  const c = (state._cond || {})[(+p.lat).toFixed(3) + ',' + (+p.lon).toFixed(3) + ',' + (t.targetAltitude || '')];
+  const d = c && c.status === 'ok' && c.om && c.om.daily;
+  if(!d || !d.time || d.time.length < 2) return null;
+  const past = [...Array(d.time.length - 1).keys()];
+  return {snow: past.reduce((a, i)=> a + (d.snowfall_sum[i] || 0), 0), rain: past.reduce((a, i)=> a + (d.precipitation_sum[i] || 0), 0)};
+}
+// Firn und Sonne auf der Abfahrt für einen Tag (aus dem Abruf von fsFirnHtml)
+function fsLageFirn(t, day){
+  if(!t || fsAppKey() !== 'firnspur' || typeof fsFirnLine !== 'function') return null;
+  const fl = fsFirnLine(t);
+  if(!fl) return null;
+  const hour = +new Date().toLocaleTimeString('de-CH', {hour: '2-digit', hour12: false, timeZone: 'Europe/Zurich'}).slice(0, 2);
+  const c = fsFirnCache.get(fsRcKey(t, fl.c) + ':' + (hour >= 13 ? 1 : 0) + ':' + fsToday());
+  if(!c || c.status !== 'ok' || !c.r || day < c.r.day) return null;
+  const r = c.r, v = fsFirnVerdict(r, fsFirnDayShift(fsToday(), day));
+  const x = v && (v.top && v.top.k === 'firn' ? v.top : v.bot && v.bot.k === 'firn' ? v.bot : v.top || v.bot);
+  const third = Math.max(1, Math.round(r.pts.length / 3)), sun = fsFirnSun(r.pts.slice(0, third));
+  const fmt = d=> d.toLocaleTimeString('de-CH', {hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich'});
+  const sunTxt = sun.first ? 'Abfahrt oben ab etwa ' + fmt(sun.first) + ' in der Sonne' + (sun.last ? ', bis ' + fmt(sun.last) : '') : 'Abfahrt oben ganztags im Schatten';
+  return {k: x ? x.k : '', title: x ? (x.k === 'firn' ? 'Firn etwa ' + x.s : x.t) : 'Sonne auf der Abfahrt', sub: sunTxt};
+}
+function fsFirnShort(t){ const f = fsLageFirn(t, +new Date().toLocaleTimeString('de-CH', {hour: '2-digit', hour12: false, timeZone: 'Europe/Zurich'}).slice(0, 2) >= 13 ? 1 : 0); return f ? f.title : ''; }
+function fsLageCardHtml(t, c, day, tabs, dayLbl){
+  const rows = [];
+  const row = (go, icon, title, sub)=> rows.push(`<button type="button" class="fs-lage-r" data-acc-go="${go}"><span class="ic">${icon}</span><span class="tx"><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</span>${fsIconHtml('chevright')}</button>`);
+  // Wetter am obersten Ort (meist Gipfel) für den gewählten Tag
+  const top = c.rows[0], H = top.H, idx = fsBwDayIdx(H, day), hr = i=> new Date(H.time[i] * 1000).getHours();
+  const dd = idx.filter(i=> hr(i) >= 8 && hr(i) <= 17), use = dd.length ? dd : idx;
+  if(use.length){
+    let code = 0; use.forEach(j=>{ const k = H.weather_code[j]; if(k != null && FS_BW_RANK[fsBwKind(k)] >= FS_BW_RANK[fsBwKind(code)]) code = k; });
+    const tt = use.map(j=> H.temperature_2m[j]).filter(v=> v != null), lo = Math.round(Math.min(...tt)), hi = Math.round(Math.max(...tt));
+    const ws = use.map(j=> H.wind_speed_10m[j] || 0), wmax = Math.max(...ws), wi = use[ws.indexOf(wmax)];
+    const dirs = ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'];
+    const dir = H.wind_direction_10m && H.wind_direction_10m[wi] != null ? dirs[Math.round(H.wind_direction_10m[wi] / 45) % 8] : '';
+    const fz = use.map(j=> (H.freezing_level_height || [])[j]).filter(v=> v != null);
+    const sn = idx.reduce((a, j)=> a + ((H.snowfall || [])[j] || 0), 0), pr = idx.reduce((a, j)=> a + (H.precipitation[j] || 0), 0);
+    const kind = fsBwKind(code), where = top.label === 'Gipfel' ? 'am Gipfel' : top.label === 'Hier' ? '' : 'auf ' + Math.round(top.ele) + ' m';
+    const sub = ['Wind bis ' + Math.round(wmax / 5) * 5 + ' km/h' + (dir ? ' aus ' + dir : ''), fz.length ? 'Nullgrad ' + Math.round(Math.max(...fz) / 100) * 100 + ' m' : '',
+      sn >= 1 ? Math.round(sn) + ' cm Schnee' : pr >= 0.5 ? pr.toFixed(1) + ' mm' : 'trocken'].filter(Boolean).join(' · ');
+    row('bw', fsIconHtml(fsWxCodeIcon(code)), esc(kind.charAt(0).toUpperCase() + kind.slice(1) + ', ' + (lo === hi ? lo : lo + ' bis ' + hi) + '°' + (where ? ' ' + where : '')), esc(sub));
+  }
+  const sl = fsLageSlf(t, day);
+  if(sl){
+    const badge = `<i class="fs-lage-lvl" style="--lvl:${sl.color}; color:${sl.level >= 3 ? '#fff' : '#0F1E27'}">${fsSlfLevelTxt(sl.level, sl.sub)}</i>`;
+    const title = esc(sl.label) + (sl.riskTxt ? ` · <span class="fs-lage-rk is-${sl.risk}">Risiko ${esc(sl.riskTxt)}</span>` : '');
+    const sub = sl.outlook ? 'Ausblick laut Bulletin' : sl.probs.length ? sl.probs.slice(0, 2).map(fsLageProbTxt).join('; ') : 'Keine ausgeprägten Lawinenprobleme';
+    row('slf', badge, title, esc(sub));
+  }
+  if(fsSnowStoryShow(t)){
+    const cd = fsLageCond(t), sm = fsSnowCache(t);
+    const title = cd ? (cd.snow >= 1 ? Math.round(cd.snow) + ' cm Neuschnee in 3 Tagen' : cd.rain >= 1 ? Math.round(cd.rain) + ' mm Niederschlag in 3 Tagen' : 'Die letzten 3 Tage trocken') : '';
+    const sub = sm ? 'Schneedecke: ' + fsSnowShort(sm) : '';
+    if(title || sub) row(sm ? 'snow' : 'cond', fsIconHtml('snow'), esc(title || 'Schneedecke'), title ? esc(sub) : esc(fsSnowShort(sm)));
+  }
+  const fi = fsLageFirn(t, day);
+  if(fi) row('firn', fsIconHtml('sun'), esc(fi.title), esc(fi.sub));
+  const stand = new Date(c.at).toLocaleTimeString('de-CH', {hour: '2-digit', minute: '2-digit'});
+  const ttl = day === 0 ? 'Lage heute' : 'Lage ' + (day === 1 ? 'morgen' : dayLbl);
+  return `<div class="detail-section fs-bw fs-lage"><div class="fs-lage-h"><h4>${esc(ttl)}</h4><span>${c.snap ? 'Für unterwegs gespeichert · ' : ''}Stand ${stand}</span></div>${tabs}<div class="fs-lage-rows">${rows.join('')}</div></div>`;
+}
 /* ===== Wetter-Rückblick: die letzten drei Tage am Ort (Open-Meteo, Modellwerte) =====
    Für die Beurteilung vor Ort: wie viel Regen/Neuschnee in den letzten Tagen, wie warm.
    Open-Meteo rechnet mit dem Modell von MeteoSchweiz (ICON-CH), frei und ohne Schlüssel. */
@@ -25540,7 +25694,8 @@ function fsTdBodyHtml(id, sections){
   if(rcTour && typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + fsStbHtml(rcTour) + fsRouteCheckHtml(rcTour)});
   // Handyempfang nach Wetter und Lawinen (am Ende von «Wetter»), sonst nach dem Routen-Check
   if(rcTour){ const nh = fsNetHtml(rcTour), b = sections.bedingungen, bh = b && typeof b === 'object' ? b.html : b;
-    if(nh){ if(bh && String(bh).trim()) sections = Object.assign({}, sections, {bedingungen: typeof b === 'object' ? Object.assign({}, b, {html: bh + nh}) : bh + nh});
+    if(nh){ const nha = fsAcc('net', 'Handyempfang', fsNetTourText(rcTour).replace(/\.$/, ''), nh);
+      if(bh && String(bh).trim()) sections = Object.assign({}, sections, {bedingungen: typeof b === 'object' ? Object.assign({}, b, {html: bh + nha}) : bh + nha});
       else if(typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + nh}); } }
   const present = FS_TD_SECTIONS.filter(([k])=> htmlOf(sections[k]) && String(htmlOf(sections[k])).trim());
   // Leiste nur mit Abschnitten, die im Lesemodus sichtbar sind
