@@ -4905,7 +4905,7 @@ function fsSlfWeatherHtml(ws){
     const sn = top ? `${fsIconHtml('snow')}${top.cm} cm auf ${top.m} m` : (w.snow.some(n=> n.rain) ? 'Regen' : '');
     return `<div class="fs-slf-wx-r"><span>bis ${esc(fmt(w.end))}</span><b class="${w.wind && w.wind.hi ? 'hi' : ''}">${w.wind ? `${fsIconHtml('wind')}${w.wind.kmh} km/h ${esc(w.wind.dir)}${w.wind.hi ? ' !' : ''}` : ''}</b><em>${sn}</em></div>`;
   }).join('');
-  const T = [].concat(...ws.map(w=> w.temps)).filter(x=> isFinite(x.c)).sort((a, c)=> a.t - c.t);
+  const T = [].concat(...ws.map(w=> w.temps)).filter(x=> x && x.c != null && x.c !== '' && Number.isFinite(+x.c) && Number.isFinite(+x.t)).map(x=> ({t: +x.t, c: +x.c})).sort((a, c)=> a.t - c.t);
   let svg = '';
   if(T.length > 6){
     const W = 300, H = 56, t0 = T[0].t, t1 = T[T.length - 1].t, mn = Math.min(-5, ...T.map(x=> x.c)), mx = Math.max(5, ...T.map(x=> x.c));
@@ -15152,189 +15152,7 @@ function findToursSharingPoints(currentTour, allTours, maxMeters){
   });
 }
 
-/* ================= MeteoSchweiz Mehrtagesprognose (Open Data) =================
-   Nutzt die seit 2025 offiziellen, kostenlosen MeteoSchweiz-Lokalprognosedaten
-   (dieselben Zahlen wie MeteoSchweiz-App/Website) statt eines globalen Wetterdiensts --
-   das 1-2km-Modell von MeteoSchweiz löst Alpentäler/Grate deutlich besser auf als
-   generische internationale Dienste. Ablauf: 1) Punktliste (Postleitzahlen/Gipfel/
-   Hütten, ~6000 Punkte, einmalig geladen) durchsuchen, 2) nächstgelegenen Punkt zur
-   Tour-/Gipfel-/Hütten-Koordinate suchen, 3) stündliche Temperatur/Niederschlag für
-   diesen Punkt laden und selbst zu Tageswerten zusammenfassen -- für Postleitzahl-/
-   Berg-Punkte gibt es (im Gegensatz zu echten Messstationen) laut MeteoSchweiz nur
-   stündliche, keine fertigen Tageswerte.
-   Hinweis: Das exakte Dateiformat liess sich in der Entwicklungsumgebung nicht live
-   gegen die echten MeteoSchweiz-Server verifizieren (Netzwerkzugriff dort blockiert) --
-   basiert auf offiziellen Ankündigungen/Beispielcode von MeteoSchweiz. Bei Abweichungen
-   bitte Fehlermeldung im UI melden.
-*/
-const METEO_STAC_BASE = 'https://data.geo.admin.ch/api/stac/v1';
-const METEO_COLLECTION = 'ch.meteoschweiz.ogd-local-forecasting';
-const METEO_FORECAST_DAYS = 9;
-let _meteoPointListPromise = null;
-const _meteoParamCsvCache = {}; // paramShortname -> {ts, rows}
-const METEO_PARAM_CACHE_MS = 55 * 60 * 1000; // knapp unter der stündlichen Aktualisierung
-
-// MeteoSchweiz liefert diese CSVs laut eigener Doku in Latin1/ISO-8859-1 aus, nicht UTF-8 --
-// ohne explizite Dekodierung werden Umlaute in Ortsnamen (z.B. "Bächlistock") zu "?" verstümmelt.
-async function meteoFetchLatin1Text(res){
-  const buf = await res.arrayBuffer();
-  return new TextDecoder('iso-8859-1').decode(buf);
-}
-
-function meteoParseSemicolonCsv(text){
-  const lines = text.split(/\r?\n/).filter(l=>l.length);
-  if(!lines.length) return [];
-  const header = lines[0].split(';').map(h=>h.trim());
-  const rows = lines.slice(1).map(line=>{
-    const cells = line.split(';');
-    const row = {};
-    header.forEach((h,i)=>{ row[h] = cells[i]!==undefined ? cells[i].trim() : ''; });
-    return row;
-  });
-  rows._header = header; // fuer Diagnose bei unerwartetem Format (siehe meteoForecastWidgetHtml)
-  return rows;
-}
-
-// MeteoSchweiz hat die Spaltennamen dieser Open-Data-Schnittstelle im Zuge der offiziellen
-// Einführung 2025 umbenannt (ältere Beispieldaten nutzten z.B. "LocationID"/"Date" statt
-// "point_id"/"reference_timestamp") -- da sich das exakte, aktuell gültige Format von hier aus
-// nicht live verifizieren liess, probieren wir beim Lesen mehrere bekannte Varianten durch.
-function meteoPick(row, candidates){
-  for(const c of candidates){ if(row[c] !== undefined && row[c] !== '') return row[c]; }
-  return undefined;
-}
-const METEO_COL_POINT_ID = ['point_id', 'LocationID', 'location_id'];
-const METEO_COL_POINT_TYPE = ['point_type_id', 'LocationType', 'location_type'];
-const METEO_COL_TIMESTAMP = ['reference_timestamp', 'Date', 'date', 'valid_date', 'time'];
-
-async function meteoLoadPointList(){
-  if(_meteoPointListPromise) return _meteoPointListPromise;
-  _meteoPointListPromise = (async ()=>{
-    const res = await fetch(`https://data.geo.admin.ch/${METEO_COLLECTION}/ogd-local-forecasting_meta_point.csv`);
-    if(!res.ok) throw new Error('Punktliste nicht erreichbar (HTTP ' + res.status + ')');
-    const rows = meteoParseSemicolonCsv(await meteoFetchLatin1Text(res));
-    if(!rows.length) throw new Error('Punktliste leer (Spalten: ' + (rows._header||[]).join(',') + ')');
-    return rows.map(r=>({
-      pointId: meteoPick(r, METEO_COL_POINT_ID),
-      pointTypeId: meteoPick(r, METEO_COL_POINT_TYPE),
-      name: r.point_name || r.LocationName || meteoPick(r, METEO_COL_POINT_ID),
-      heightMasl: parseFloat(r.point_height_masl),
-      lat: parseFloat(r.point_coordinates_wgs84_lat),
-      lon: parseFloat(r.point_coordinates_wgs84_lon)
-    })).filter(p=> isFinite(p.lat) && isFinite(p.lon));
-  })();
-  return _meteoPointListPromise.catch(err=>{ _meteoPointListPromise = null; throw err; });
-}
-
-function meteoFindNearestPoint(points, lat, lon){
-  let best = null, bestDist = Infinity;
-  points.forEach(p=>{
-    const d = haversineMeters(lat, lon, p.lat, p.lon);
-    if(d < bestDist){ bestDist = d; best = p; }
-  });
-  return best ? { point: best, distanceKm: bestDist/1000 } : null;
-}
-
-// Fragt die STAC-Schnittstelle nach den aktuellsten Prognose-Items und liest daraus die
-// Download-URL für die angeforderte Parameter-Datei (eine CSV pro Parameter mit allen
-// ~6000 Punkten drin -- wir filtern unten selbst auf unseren einen Punkt).
-async function meteoFetchLatestAssetUrl(paramShortname){
-  const res = await fetch(`${METEO_STAC_BASE}/collections/${METEO_COLLECTION}/items?limit=10`);
-  if(!res.ok) throw new Error('STAC-Abfrage fehlgeschlagen');
-  const data = await res.json();
-  const items = (data.features || []).slice().sort((a,b)=> (b.properties && b.properties.datetime || '').localeCompare(a.properties && a.properties.datetime || ''));
-  for(const item of items){
-    const assets = item.assets || {};
-    const key = Object.keys(assets).find(k=> k.endsWith('.' + paramShortname + '.csv'));
-    if(key) return assets[key].href;
-  }
-  throw new Error('Kein aktuelles Prognose-Item für ' + paramShortname + ' gefunden');
-}
-
-async function meteoLoadHourlyParam(paramShortname){
-  const cached = _meteoParamCsvCache[paramShortname];
-  if(cached && (Date.now() - cached.ts) < METEO_PARAM_CACHE_MS) return cached.rows;
-  const url = await meteoFetchLatestAssetUrl(paramShortname);
-  const res = await fetch(url);
-  if(!res.ok) throw new Error('Prognosedaten nicht erreichbar');
-  const rows = meteoParseSemicolonCsv(await meteoFetchLatin1Text(res));
-  _meteoParamCsvCache[paramShortname] = { ts: Date.now(), rows };
-  return rows;
-}
-
-// Baut aus stündlichen Werten (Temperatur/Niederschlag) Tageswerte (Min/Max/Summe) --
-// die Zuordnung zu Kalendertagen erfolgt anhand des UTC-Zeitstempels (kleine Ungenauigkeit
-// von 1-2h an Tagesgrenzen durch die Zeitzonenverschiebung wird bewusst in Kauf genommen).
-function meteoAggregateDaily(tempRows, precipRows, pointId, pointTypeId){
-  const byDate = {};
-  function dateKeyOf(row){ return (meteoPick(row, METEO_COL_TIMESTAMP) || '').replace(/[^0-9]/g,'').slice(0,8); }
-  let tempMatches = 0;
-  tempRows.forEach(r=>{
-    if(meteoPick(r, METEO_COL_POINT_ID) !== pointId || meteoPick(r, METEO_COL_POINT_TYPE) !== pointTypeId) return;
-    const v = parseFloat(r.tre200h0);
-    if(!isFinite(v)) return;
-    const key = dateKeyOf(r);
-    if(!key) return;
-    tempMatches++;
-    if(!byDate[key]) byDate[key] = { date: key, tempMin: v, tempMax: v, precipMm: 0 };
-    else{ byDate[key].tempMin = Math.min(byDate[key].tempMin, v); byDate[key].tempMax = Math.max(byDate[key].tempMax, v); }
-  });
-  precipRows.forEach(r=>{
-    if(meteoPick(r, METEO_COL_POINT_ID) !== pointId || meteoPick(r, METEO_COL_POINT_TYPE) !== pointTypeId) return;
-    const v = parseFloat(r.rre150h0);
-    if(!isFinite(v)) return;
-    const key = dateKeyOf(r);
-    if(!key || !byDate[key]) return;
-    byDate[key].precipMm += v;
-  });
-  // Bereits vergangene Tage rausfiltern, bevor auf die ersten N geschnitten wird -- sonst kann ein
-  // (z.B. durch Zeitzonen-Randstunden) noch mitgeliefertes Gestern als erster Tag angezeigt werden.
-  const todayKey = meteoTodayKeyUTC();
-  const days = Object.values(byDate).filter(d=> d.date >= todayKey).sort((a,b)=> a.date.localeCompare(b.date)).slice(0, METEO_FORECAST_DAYS);
-  return { days, tempMatches, tempRowCount: tempRows.length, tempHeader: tempRows._header };
-}
-function meteoTodayKeyUTC(){
-  const now = new Date();
-  const pad = n => String(n).padStart(2,'0');
-  return `${now.getUTCFullYear()}${pad(now.getUTCMonth()+1)}${pad(now.getUTCDate())}`;
-}
-
-async function meteoForecastForPoint(lat, lon){
-  const points = await meteoLoadPointList();
-  const nearest = meteoFindNearestPoint(points, lat, lon);
-  if(!nearest) throw new Error('Kein Prognosepunkt gefunden');
-  const [tempRows, precipRows] = await Promise.all([
-    meteoLoadHourlyParam('tre200h0'),
-    meteoLoadHourlyParam('rre150h0')
-  ]);
-  const agg = meteoAggregateDaily(tempRows, precipRows, nearest.point.pointId, nearest.point.pointTypeId);
-  return {
-    point: nearest.point,
-    distanceKm: nearest.distanceKm,
-    days: agg.days,
-    debug: { tempMatches: agg.tempMatches, tempRowCount: agg.tempRowCount, tempHeader: agg.tempHeader, pointId: nearest.point.pointId, pointTypeId: nearest.point.pointTypeId }
-  };
-}
-
-function meteoCacheKey(lat, lon){
-  return lat.toFixed(3) + ',' + lon.toFixed(3);
-}
-
-function ensureMeteoForecast(lat, lon){
-  if(!state._meteoForecastCache) state._meteoForecastCache = {};
-  const key = meteoCacheKey(lat, lon);
-  const entry = state._meteoForecastCache[key];
-  if(entry && (entry.status === 'loading' || entry.status === 'ok')) return;
-  state._meteoForecastCache[key] = { status: 'loading' };
-  meteoForecastForPoint(lat, lon).then(result=>{
-    state._meteoForecastCache[key] = Object.assign({ status: 'ok' }, result);
-    fsRenderSoon();
-  }).catch(err=>{
-    state._meteoForecastCache[key] = { status: 'error', message: (err && err.message) || String(err) };
-    fsRenderSoon();
-  });
-}
-
+/* ================= Wetter: Hilfen für Tagesanzeigen ================= */
 const METEO_WEEKDAYS = ['So','Mo','Di','Mi','Do','Fr','Sa'];
 function meteoFormatDayLabel(dateKey){
   const y = +dateKey.slice(0,4), m = +dateKey.slice(4,6)-1, d = +dateKey.slice(6,8);
@@ -16699,7 +16517,7 @@ function fsmWxCardWire(st, lat, lon, ele, name){
 function fsOpenConditions(lat, lon, ele, name){
   const ov = document.createElement('div');
   ov.className = 'fs-cond-sheet';
-  const draw = ()=>{ ov.querySelector('.in').innerHTML = `<button type="button" class="x-btn" aria-label="Schliessen">×</button><p class="fs-cond-where">${esc(name || 'Gewählter Ort')}${ele ? ' · ' + Math.round(ele) + ' m' : ''}</p>` + fsConditionsHtml(lat, lon, ele) + meteoForecastOnlyHtml(lat, lon); ov.querySelector('.x-btn').addEventListener('click', ()=> closeTopOverlayLayer()); };
+  const draw = ()=>{ ov.querySelector('.in').innerHTML = `<button type="button" class="x-btn" aria-label="Schliessen">×</button><p class="fs-cond-where">${esc(name || 'Gewählter Ort')}${ele ? ' · ' + Math.round(ele) + ' m' : ''}</p>` + fsBergwetterAtHtml(lat, lon, ele) + fsConditionsHtml(lat, lon, ele); ov.querySelector('.x-btn').addEventListener('click', ()=> closeTopOverlayLayer()); };
   ov.innerHTML = '<div class="in"></div>';
   document.body.appendChild(ov);
   draw();
@@ -17172,8 +16990,8 @@ function fsSnowStoryHtml(t){
 }
 function meteoForecastWidgetHtml(lat, lon, alt, tour){
   if(!isFinite(lat) || !isFinite(lon)) return '';
-  // Prognose zuerst (wichtigste Frage am Tag X), dann Rückblick, gemessen, Webcams
-  const parts = [meteoForecastOnlyHtml(lat, lon), fsConditionsHtml(lat, lon, alt), tour && fsSnowStoryShow(tour) ? fsSnowStoryHtml(tour) : '', tour ? fsFirnHtml(tour) : '', tour ? fsGipfelbuchHtml(tour) : ''];
+  // Tour: Prognose steht schon oben unter den Webcams (fsBergwetterHtml); sonst hier zuerst die Prognose am Ort
+  const parts = [tour ? '' : fsBergwetterAtHtml(lat, lon, alt), fsConditionsHtml(lat, lon, alt), tour && fsSnowStoryShow(tour) ? fsSnowStoryHtml(tour) : '', tour ? fsFirnHtml(tour) : '', tour ? fsGipfelbuchHtml(tour) : ''];
   if(navigator.onLine !== false) return parts.join('');
   // Offline: statt drei Leer-Meldungen untereinander nur eine Zeile; Teile mit gespeicherten Daten bleiben
   const isEmptyOffline = (h)=>{ const txt = String(h || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); return /Offline – /.test(txt) && txt.length < 160; };
@@ -17190,7 +17008,7 @@ function fsBwSites(t){
   const out = [];
   const okLL = (p)=> p && isFinite(+p.lat) && isFinite(+p.lon) && p.lat !== '' && p.lon !== '';
   const sum = fsTourSummitPoint(t), sumEle = fsBwNum(t.targetAltitude);
-  if(sum) out.push({k:'gipfel', label:'Gipfel', lat:+sum.lat, lon:+sum.lon, ele: sumEle || fsBwNum(sum.alt) || fsBwNum(sum.ele)});
+  if(sum) out.push({k:'gipfel', label: t._bwHere ? 'Hier' : 'Gipfel', lat:+sum.lat, lon:+sum.lon, ele: sumEle || fsBwNum(sum.alt) || fsBwNum(sum.ele)});
   const hut = t.hutId && Array.isArray(state.huts) ? state.huts.find(h=> h && h.id === t.hutId) : null;
   if(hut){
     const pts = (hut.points || []).filter(okLL);
@@ -17255,6 +17073,12 @@ function fsBwSummary(site, dayOff){
   const wet = FS_BW_RANK[am] >= 4 || FS_BW_RANK[pm] >= 4;
   return `${parts.join(', ')}.${fzt ? ' ' + fzt + '.' : ''}${prt ? ' ' + prt + '.' : wet ? '' : ' Trocken.'}`;
 }
+// Bergwetter für einen beliebigen Ort (Punkt hier, Gebiet): wie bei der Tour, mit einem Ort «Hier»
+function fsBergwetterAtHtml(lat, lon, ele){
+  if(!isFinite(+lat) || !isFinite(+lon)) return '';
+  const e = fsBwNum(ele);
+  return fsBergwetterHtml({id: 'at:' + (+lat).toFixed(3) + ',' + (+lon).toFixed(3), _bwHere: true, targetAltitude: e || '', points: [{category: 'gipfel', lat: +lat, lon: +lon}]});
+}
 function fsBergwetterHtml(t){
   if(!t || !t.id) return '';
   const sites = fsBwSites(t);
@@ -17314,7 +17138,7 @@ document.addEventListener('click', (e)=>{
   const b = e.target && e.target.closest && e.target.closest('[data-bw-day]');
   if(!b) return;
   state._bwDay = +b.getAttribute('data-bw-day');
-  render();
+  render(); if(window.__fsCondRedraw) window.__fsCondRedraw();
 }, true); // Capture: Fenster stoppen Klicks (data-stop)
 /* ===== Wetter-Rückblick: die letzten drei Tage am Ort (Open-Meteo, Modellwerte) =====
    Für die Beurteilung vor Ort: wie viel Regen/Neuschnee in den letzten Tagen, wie warm.
@@ -17324,81 +17148,11 @@ document.addEventListener('click', (e)=>{
 // Wieder online: fehlgeschlagene Prognosen und Bedingungen neu laden (nicht schon beim Zeichnen – sonst Schleife)
 window.addEventListener('online', ()=>{
   try{
-    const mc = state._meteoForecastCache || {}; Object.keys(mc).forEach(k=>{ if(mc[k] && mc[k].status === 'error') delete mc[k]; });
     const cc = state._cond || {}; Object.keys(cc).forEach(k=>{ if(cc[k] && cc[k].status === 'ok' && !cc[k].om) delete cc[k]; });
     const sc = state._slf || {}; Object.keys(sc).forEach(k=>{ if(sc[k] && sc[k].status === 'err') delete sc[k]; });
     if(typeof render === 'function') render();
   }catch(e){}
 });
-function meteoForecastOnlyHtml(lat, lon){
-  const key = meteoCacheKey(lat, lon);
-  const entry = (state._meteoForecastCache || {})[key];
-  if(!entry || entry.status === 'loading'){
-    if(!entry) ensureMeteoForecast(lat, lon);
-    return `<div class="detail-section"><h4>${fsIconHtml('partly')} Wetterprognose</h4><p class="hint">Lädt…</p></div>`;
-  }
-  if(entry.status === 'error'){
-    // Offline: ruhiger Hinweis, und beim nächsten Zeichnen mit Netz neu versuchen
-    if(navigator.onLine === false || /fetch|network|netz/i.test(entry.message || '')){
-      return `<div class="detail-section"><h4>${fsIconHtml('partly')} Wetterprognose</h4><p class="hint">Offline – die Prognose erscheint, sobald wieder Internet da ist.</p></div>`; }
-    return `<div class="detail-section"><h4>${fsIconHtml('partly')} Wetterprognose</h4><p class="hint">Prognose momentan nicht verfügbar (${esc(entry.message||'')}).</p></div>`;
-  }
-  if(!entry.days || !entry.days.length){
-    // Diagnose-Infos statt nur "keine Daten" -- das genaue Dateiformat liess sich beim Bauen
-    // nicht live verifizieren; diese Angaben helfen, eine falsche Spaltenannahme zu erkennen.
-    const dbg = entry.debug;
-    return `<div class="detail-section"><h4>${fsIconHtml('partly')} Wetterprognose</h4><p class="hint">Keine Prognosedaten für diesen Punkt gefunden.</p>
-      ${dbg ? `<details style="margin-top:6px; font-size:12px; color:var(--ink-faint);"><summary>Diagnose</summary>Punkt: ${esc(dbg.pointId)} / Typ ${esc(dbg.pointTypeId)}<br/>Zeilen in Prognosedatei: ${dbg.tempRowCount}, davon passend: ${dbg.tempMatches}<br/>Spalten: ${esc((dbg.tempHeader||[]).join(', '))}</details>` : ''}
-    </div>`;
-  }
-  // Neuer Look: ruhiger Streifen statt grosser farbiger Kacheln; antippen öffnet MeteoSchweiz.
-  return `<div class="detail-section wx-strip">
-    <h4>${fsIconHtml('wx-partly')} Wetter <span class="wx-where">${esc(entry.point.name)} · ${entry.distanceKm.toFixed(1)} km</span></h4>
-    <div class="wx-days" role="button" tabindex="0" data-act="open-meteo" data-lat="${lat}" data-lon="${lon}" aria-label="Wetter bei MeteoSchweiz öffnen">
-      ${entry.days.map(d=>{
-        const lbl = meteoFormatDayLabel(d.date);
-        return `<div class="wx-day">
-          <div class="wx-d">${lbl.weekday}</div>
-          <div class="wx-i">${meteoDayIcon(d.precipMm, d.tempMax, fsWxOrteDayCode(lat, lon, d.date))}</div>
-          <div class="wx-t"><b>${Math.round(d.tempMax)}°</b> <span>${Math.round(d.tempMin)}°</span></div>
-          ${fsPrecipHtml(d.precipMm, fsPrecipKind(fsWxOrteDayCode(lat, lon, d.date), d.tempMax, d.tempMin))}
-        </div>`;
-      }).join('')}
-    </div>
-    <p class="wx-src">MeteoSchweiz (Open Data) · antippen für die Lokalprognose ↗</p>
-  </div>`;
-}
-
-// Kleines Wetter-Badge auf Touren-Kärtchen (Listenübersicht): schnell durchscrollen und sehen,
-// wo das Wetter gut aussieht, statt jede Tour einzeln öffnen zu müssen. Nutzt bewusst dieselben
-// Bulk-CSVs (alle ~6000 Punkte auf einmal) wie die Detail-Prognose -- für die ganze Liste sind
-// dadurch nur 2 Netzwerk-Anfragen nötig, nicht eine pro Tour.
-let _meteoBulkPromise = null;
-// Einmal geladen gelten die Daten für alle Disziplinen (jede hat ihren eigenen state; vorher blieb die Disziplin ohne
-// Wetter, in die man nach dem Laden wechselte)
-let fsMeteoBulkShared = null;
-function ensureMeteoBulkData(){
-  if(fsMeteoBulkShared){ state._meteoBulk = fsMeteoBulkShared; state._meteoBulkStatus = 'ok'; return; }
-  if(_meteoBulkPromise){ if(state._meteoBulkStatus !== 'loading'){ state._meteoBulkStatus = 'loading'; _meteoBulkPromise.then(()=>{ if(fsMeteoBulkShared){ state._meteoBulk = fsMeteoBulkShared; state._meteoBulkStatus = 'ok'; render(); } }, ()=>{}); } return; }
-  state._meteoBulkStatus = 'loading';
-  _meteoBulkPromise = Promise.all([
-    meteoLoadPointList(),
-    meteoLoadHourlyParam('tre200h0'),
-    meteoLoadHourlyParam('rre150h0')
-  ]).then(([points, tempRows, precipRows])=>{
-    fsMeteoBulkShared = { points, tempRows, precipRows };
-    state._meteoBulk = fsMeteoBulkShared;
-    state._meteoBulkStatus = 'ok';
-    render();
-  }).catch(err=>{
-    state._meteoBulkStatus = 'error';
-    state._meteoBulkErrAt = Date.now();
-    _meteoBulkPromise = null;
-    console.warn('Wetter-Bulkdaten konnten nicht geladen werden:', err);
-    setTimeout(()=>{ if(!fsMeteoBulkShared && !_meteoBulkPromise){ ensureMeteoBulkData(); } }, 60000); // später selbst nochmals
-  });
-}
-
 // Tagessymbol: echtes Symbol der nächsten MeteoSchweiz-Ortsprognose (code), sonst grob aus Niederschlag und Temperatur
 // Niederschlag eines Tages: Schnee, Regen oder gemischt – zuerst aus dem Symbol der Ortsprognose, sonst aus der Temperatur.
 // Schnee als Neuschnee-Schätzung in cm (Faustregel 1 mm ≈ 1 cm), Regen in mm; Wort und Zeichen, nicht nur Farbe.
@@ -17441,32 +17195,6 @@ function fsWxOrteDayCode(lat, lon, dateStr){
   const i = Math.round((new Date(dateStr + 'T12:00:00').getTime() - fsWxOrteData.todayFrom * 1000 - 12 * 3600e3) / 864e5);
   return i >= 0 && i < q[4].length ? q[4][i] : null;
 }
-
-// Kompakte 3-Tages-Zeile fürs Kärtchen -- eigene Zeile unterhalb der Schwierigkeits-/Höhen-Chips,
-// damit sie nicht mit denen um Platz konkurriert.
-// Ergebnis pro Kartenpunkt cachen (nächster Punkt + Tageswerte) -- ohne das würde bei JEDEM
-// Rendern (jeder Tastendruck im Suchfeld, jedes Umschalten eines Favoriten usw.) für JEDE Karte
-// erneut über alle ~6000 MeteoSchweiz-Punkte und alle CSV-Zeilen gesucht/gefiltert, was die App
-// spürbar träge macht. Die Bulk-Daten selbst ändern sich innerhalb einer Sitzung nicht mehr
-// (siehe ensureMeteoBulkData), daher ist ein einmal berechnetes Ergebnis auch für die ganze
-// Sitzung gültig.
-function meteoCardForecastData(lat, lon){
-  if(!state._meteoCardCache) state._meteoCardCache = {};
-  const key = meteoCacheKey(lat, lon);
-  let cached = state._meteoCardCache[key];
-  if(cached) return cached;
-  const bulk = state._meteoBulk;
-  const nearest = meteoFindNearestPoint(bulk.points, lat, lon);
-  if(!nearest){
-    cached = { days: [] };
-  }else{
-    const agg = meteoAggregateDaily(bulk.tempRows, bulk.precipRows, nearest.point.pointId, nearest.point.pointTypeId);
-    cached = { point: nearest.point, distanceKm: nearest.distanceKm, days: agg.days };
-  }
-  state._meteoCardCache[key] = cached;
-  return cached;
-}
-
 
 /* ================= Schnell-Bearbeitung von Punkten/Linie direkt aus der Detailansicht ================= */
 // Während «Karte bearbeiten» offen ist, darf kein Neuzeichnen (z. B. Wetter oder Orte fertig geladen)
@@ -18110,22 +17838,24 @@ function fsDoneFilterHtml(){
   const chip = (v, label)=> `<button class="chip ${state.activeDoneFilter===v?'on':''}" style="${state.activeDoneFilter===v?'background:var(--ice-deep)':''}" data-act="filter-done" data-value="${v}">${label}</button>`;
   return `<div class="field"><label>Gemacht</label><div class="chips">${chip('ja', 'schon gemacht')}${chip('nein', 'noch nicht gemacht')}</div></div>` + fsExtraFilterHtml();
 }
-// Wetter der nächsten 3 Tage im Listeneintrag (MeteoSchweiz, alle Punkte mit 2 Anfragen; siehe
-// meteoCardForecastData). Nach einem Fehler (offline) erst nach einer Minute wieder versuchen.
+// Wetter der nächsten 3 Tage im Listeneintrag: nächste MeteoSchweiz-Ortsprognose (bis 15 km) aus orte.json
+// (Branch «wetterorte», ein kleiner Abruf für alle Touren); Symbol, Höchstwert.
+function fsWxOrteDays(lat, lon){
+  if(!fsWxOrteData){ fsWxOrteDayCode(lat, lon, null); return null; }
+  fsWxOrteDayCode(lat, lon, null);
+  const q = fsWxOrteNear.get((+lat).toFixed(2) + ',' + (+lon).toFixed(2));
+  if(!q || !Array.isArray(fsWxOrteData.days)) return [];
+  const d0 = new Date(), today = d0.getFullYear() * 10000 + (d0.getMonth() + 1) * 100 + d0.getDate();
+  return fsWxOrteData.days.map((d, i)=> ({date: String(d), code: q[4][i], tmin: q[5] && q[5][i], tmax: q[6] && q[6][i], mm: q[7] && q[7][i]}))
+    .filter(x=> +x.date >= today && x.code != null);
+}
 function fsCardWeatherHtml(t){
   const p = fsTourPlace(t);
   if(!p || !isFinite(p.lat) || !isFinite(p.lon)) return '';
-  if(state._meteoBulkStatus !== 'ok'){
-    // Schon geladen (z. B. in einer anderen Disziplin): sofort nutzen statt bis zum nächsten Neuzeichnen leer zu bleiben
-    if(state._meteoBulkStatus === 'error' && !fsMeteoBulkShared && Date.now() - (state._meteoBulkErrAt || 0) < 60000) return '';
-    if(state._meteoBulkStatus === 'error') state._meteoBulkErrAt = Date.now();
-    ensureMeteoBulkData();
-    if(state._meteoBulkStatus !== 'ok') return '';
-  }
-  const days = meteoCardForecastData(p.lat, p.lon).days.slice(0, 3);
+  const days = (fsWxOrteDays(p.lat, p.lon) || []).slice(0, 3);
   if(!days.length) return '';
   return `<span class="fs-card-wx" aria-label="Wetter der nächsten Tage">${days.map(d=>
-    `<span>${meteoFormatDayLabel(d.date).weekday}${meteoDayIcon(d.precipMm, d.tempMax, fsWxOrteDayCode(p.lat, p.lon, d.date))}${Math.round(d.tempMax)}°</span>`).join('')}</span>`;
+    `<span>${meteoFormatDayLabel(d.date).weekday}${meteoDayIcon(d.mm || 0, d.tmax, d.code)}${d.tmax != null ? Math.round(d.tmax) + '°' : ''}</span>`).join('')}</span>`;
 }
 // Lawinen im Listeneintrag (Skitour, Hochtour; nur wenn ein SLF-Bulletin gilt): höchste Stufe der Region
 // und ob die Tour in einem Problembereich liegt – genau, wenn der Routen-Check gerechnet hat, sonst nach

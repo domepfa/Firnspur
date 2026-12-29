@@ -117,6 +117,8 @@ aus anderen Apps übernehmen.
   Wetter/Bedingungen/Bulletin gelten am Gipfel (`fsTourWxHtml`), auch für Touren nur mit Linie.
   Direkt unter den Webcams (alle Disziplinen) «Wetter» (`fsBergwetterHtml`): Streifen mit 5 Tagen am Gipfel (Symbol, Höchst/Tiefst, Wind, Neuschnee; antippen = Tag wählen,
   `state._bwDay`), darunter Kurztext und Stunden für Gipfel/Hütte/Start; im Reiter «Wetter» nicht mehr doppelt.
+  «Punkt hier» und Gebiet zeigen dasselbe Bergwetter am Ort (`fsBergwetterAtHtml`, Ort «Hier»). Wetter im Listeneintrag aus den Ortsprognosen
+  (`fsWxOrteDays`, orte.json im Branch `wetterorte`). Die grossen MeteoSchweiz-CSVs (je ~32 MB, alle Punkte) lädt die App nicht mehr.
   Eigene Touren: Webcam-Streifen unter den Kennzahlen (`fsTourCamsHtml`, bis 6 Webcams entlang der ganzen Tour – gesucht um Gipfel und Start,
   sortiert nach Abstand zur nächsten Stelle der Tour, `fsTourWebcams`; auch in «Webcams meiner Touren» –, festgelegte zuerst: Feld `webcamPin`
   {id, name}, per Gedrückthalten); Schalter «Webcams in meinen Touren» im Profil-Menü (Gerät, `fs-theme`.cams).
@@ -246,7 +248,7 @@ aus anderen Apps übernehmen.
   ohne Internet (Firebase wird mit `vorlage/*.json` simuliert, nichts wird geschrieben). Prüft:
   keine JS-Fehler, Touren sichtbar, lokale Kopie unter dem richtigen Schlüssel, Tour über das
   Formular bearbeiten und speichern (kein Feld geht verloren, alte Fassung unter `versions/`),
-  danach offline weiter nutzbar mit der Änderung. Ausgabe: «8 von 8 ok» oder nur die Fehler
+  danach offline weiter nutzbar mit der Änderung. Ausgabe: «4 von 4 ok» oder nur die Fehler
   (`-v` für Details).
 - `node tools/sync-test.mjs` (oder `… main`): sicheres Speichern (`fsSafeSet` in `0-shared.js`):
   Zusammenführen der drei Fassungen, Rückfrage bei gleichem Feld, Versionskennung (412), Listen,
