@@ -40,6 +40,43 @@ function fsNetFailText(what){
   if(Date.now() - fsFetchTimeoutAt < 60e3) return 'Netz zu schwach – ' + what + ' kommt, sobald der Empfang besser ist.';
   return what.charAt(0).toUpperCase() + what.slice(1) + ' gerade nicht verfügbar.';
 }
+/* ================= Neue Version der App =================
+   sw.js liefert die eigenen Dateien aus dem Speicher (schneller Start). Eine neue Version installiert sich im
+   Hintergrund; danach Leiste «Neue Version» mit «Neu laden», und beim nächsten Zurückkommen in die App lädt sie
+   von selbst neu – nur wenn nichts offen ist, das verloren ginge (Formular, ungespeicherte Änderungen). */
+let fsSwNewReady = false;
+function fsSwBusy(){
+  // Ansichten (…-detail) gelten nicht als «beschäftigt», Formulare, Planer und ungespeicherte Änderungen schon
+  try{ const m = state && state.modal; return !!(state && state.hasUnsavedChanges) || !!(m && !/-detail$/.test(m.type || '')) || !!document.querySelector('#fsplan-host, input:focus, textarea:focus'); }catch(e){ return false; }
+}
+function fsSwBar(){
+  if(document.getElementById('fs-update-bar')) return;
+  const el = document.createElement('div');
+  el.id = 'fs-update-bar'; el.className = 'fs-update-bar'; el.setAttribute('role', 'status');
+  el.innerHTML = '<span>Neue Version der App bereit</span><button type="button" class="btn">Neu laden</button><button type="button" class="x" aria-label="Später">×</button>';
+  el.querySelector('.btn').addEventListener('click', ()=>{ if(fsSwBusy() && !confirm('Neu laden? Nicht gespeicherte Angaben gehen verloren.')) return; location.reload(); });
+  el.querySelector('.x').addEventListener('click', ()=> el.remove());
+  document.body.appendChild(el);
+}
+function fsSwWatch(reg){
+  if(!reg || !navigator.serviceWorker) return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', ()=>{
+    if(!hadController || fsSwNewReady) return;   // erster Start: nichts zu melden
+    fsSwNewReady = true;
+    fsSwBar();
+  });
+  // Nach neuer Version schauen: beim Start, beim Zurückkommen und wenn das Netz wieder da ist (höchstens alle 10 min)
+  let last = 0;
+  const check = ()=>{ if(navigator.onLine === false || Date.now() - last < 10 * 60e3) return; last = Date.now(); reg.update().catch(()=>{}); };
+  check();
+  document.addEventListener('visibilitychange', ()=>{
+    if(document.visibilityState !== 'visible') return;
+    if(fsSwNewReady && !fsSwBusy()){ location.reload(); return; }
+    check();
+  });
+  window.addEventListener('online', check);
+}
 /* ================= Debug-Log ================= */
 let debugLog = [];
 let debugPanelOpen = false;
