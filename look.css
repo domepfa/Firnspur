@@ -4059,3 +4059,32 @@ html.fs-dark .fs-snap-chip{ background:var(--paper-2); color:var(--ink); }
 .fs-update-bar span{ flex:1; }
 .fs-update-bar .btn{ min-height:44px; padding:0 16px; border:none; border-radius:10px; background:var(--ice-deep); color:var(--paper); font:inherit; font-weight:700; }
 .fs-update-bar .x{ min-width:44px; min-height:44px; border:none; background:none; color:var(--ink-soft); font-size:22px; }
+
+/* ===== Lage heute (Tour) und aufklappbare Abschnitte im Reiter Wetter ===== */
+.fs-lage{ border:1px solid var(--line); border-radius:16px; padding:10px 12px 4px; }
+.fs-lage-h{ display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.fs-lage-h h4{ margin:0 0 4px; }
+.fs-lage-h span{ font-size:12px; color:var(--ink-soft); font-weight:600; }
+.fs-lage-rows{ margin:2px -12px 0; }
+.fs-lage-r{ display:flex; align-items:center; gap:12px; width:100%; min-height:56px; padding:10px 12px; border:0; border-top:1px solid var(--line); background:none; font:inherit; color:var(--ink); text-align:left; cursor:pointer; }
+.fs-lage-r .ic{ width:34px; height:34px; flex:none; display:flex; align-items:center; justify-content:center; color:var(--ice-deep); }
+.fs-lage-r .ic .fs-icon, .fs-lage-r .ic svg{ width:30px; height:30px; }
+.fs-lage-r .tx{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.fs-lage-r .tx b{ font-size:15px; line-height:1.3; }
+.fs-lage-r .tx > span{ font-size:13px; line-height:1.35; color:var(--ink-soft); }
+.fs-lage-r > .fs-icon, .fs-lage-r > svg{ width:18px; height:18px; flex:none; color:var(--ink-faint); }
+.fs-lage-lvl{ font-style:normal; font-weight:800; font-size:13.5px; padding:5px 7px; border-radius:8px; background:var(--lvl); }
+.fs-lage-rk.is-hi{ color:var(--risk-hi); } .fs-lage-rk.is-mid{ color:var(--risk-mid); } .fs-lage-rk.is-lo{ color:var(--risk-lo); }
+.fs-acc{ border:1px solid var(--line); border-radius:14px; margin:10px 0; background:var(--paper); }
+.fs-acc > summary{ list-style:none; display:flex; align-items:center; gap:10px; min-height:52px; padding:10px 14px; cursor:pointer; }
+.fs-acc > summary::-webkit-details-marker{ display:none; }
+.fs-acc > summary .tx{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.fs-acc > summary .tx b{ font-size:15px; }
+.fs-acc > summary .tx span{ font-size:13px; color:var(--ink-soft); line-height:1.35; }
+.fs-acc > summary > .fs-icon, .fs-acc > summary > svg{ width:20px; height:20px; flex:none; color:var(--ink-soft); transition:transform .15s; }
+.fs-acc[open] > summary > .fs-icon, .fs-acc[open] > summary > svg{ transform:rotate(180deg); }
+.fs-acc-body{ padding:0 14px 12px; border-top:1px dashed var(--line); }
+.fs-acc-body > .detail-section, .fs-acc-body > .fs-rc{ margin-top:10px; }
+.fs-acc-body > .detail-section > h4:first-child, .fs-acc-body > .fs-rc > h4:first-child, .fs-acc-body .fs-slf-head > b{ display:none; }
+.fs-acc{ scroll-margin-top:110px; }
+.fs-acc-body > .fs-slf{ border:0; border-radius:0; padding:8px 0 0; margin:0; background:none; box-shadow:none; }

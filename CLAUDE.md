@@ -119,7 +119,11 @@ aus anderen Apps übernehmen.
   dazu «Nächste Tage»; auch in «Lage am Tourtag» (Skitour, bis 5 Tage, `fsLageFirnHtml`) und als Zeichen «Firn» in der Wetter-Ansicht der Liste, dort nur Wetter am Gipfel), «Beste Zeit» (nur eingetragen: `bestMonths`, `fsTourSeasonText`; nicht mehr aus Begehungen geschätzt),
   Zeit nach SAC-Formel für Touren ohne Zeitbedarf (`fsTourTimeEstimate`, Höhenmeter sonst aus dem Höhenmodell, `fs-time`).
   Wetter/Bedingungen/Bulletin gelten am Gipfel (`fsTourWxHtml`), auch für Touren nur mit Linie.
-  Direkt unter den Webcams (alle Disziplinen) «Wetter» (`fsBergwetterHtml`): Streifen mit 5 Tagen am Gipfel (Symbol, Höchst/Tiefst, Wind, Neuschnee; antippen = Tag wählen,
+  Oben in der Tour «Lage heute» (`fsBergwetterHtml(t)` → `fsLageCardHtml`): 5 Tage zum Antippen, je eine Zeile Wetter am Gipfel, Lawinen (`fsLageSlf`: Bulletin des Tages
+  mit Risiko der Route, sonst Ausblick), Neuschnee 3 Tage + Schneedecke (`fsLageCond`, `fsSnowShort`; Lawinen/Schnee nur wo `fsSnowStoryShow`), Firn (`fsLageFirn`, Skitour);
+  Zeile antippen = Abschnitt im Reiter Wetter aufklappen (`data-acc-go`). Reiter Wetter der Tour: Abschnitte aufklappbar mit Kurzzeile (`fsAcc`, `<details class="fs-acc">`,
+  offen/zu je Gerät `fs-wx-acc`; offen zu Beginn nur Stunden `fsBergwetterHtml(t, 'hours')` und Bulletin), Bedingungen/Gemessen/Bulletin aus `fsConditionsHtml(…, true)`.
+  Früher: Direkt unter den Webcams (alle Disziplinen) «Wetter» (`fsBergwetterHtml`): Streifen mit 5 Tagen am Gipfel (Symbol, Höchst/Tiefst, Wind, Neuschnee; antippen = Tag wählen,
   `state._bwDay`), darunter Kurztext und Stunden für Gipfel/Hütte/Start; im Reiter «Wetter» nicht mehr doppelt.
   «Punkt hier» und Gebiet zeigen dasselbe Bergwetter am Ort (`fsBergwetterAtHtml`, Ort «Hier»). Wetter im Listeneintrag aus den Ortsprognosen
   (`fsWxOrteDays`, orte.json im Branch `wetterorte`). Die grossen MeteoSchweiz-CSVs (je ~32 MB, alle Punkte) lädt die App nicht mehr.
