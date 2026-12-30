@@ -1387,7 +1387,7 @@ function shellHtml__sw(){
   <div class="hero">
     <div class="hero-top">
       <div class="brand">
-        <h1>${DISC === 'wand' ? 'Wandern' : 'Skitour'}</h1>
+        <h1>${state.view === 'agenda' ? 'Termine' : DISC === 'wand' ? 'Wandern' : 'Skitour'}</h1>
       </div>
       <details class="who who-menu">
         <summary aria-label="Menü: Konto, Daten und Anzeige">${fsIconHtml('menu')}${state.myName ? `<span class="who-initial" aria-hidden="true">${esc(state.myName.trim().charAt(0).toUpperCase())}</span>` : ''}</summary>
@@ -1402,7 +1402,7 @@ function shellHtml__sw(){
         </div>
       </details>
     </div>
-    <div class="tabs">${fsListSegHtml()}<div class="tabs-inner fs-kind-chips"${fsListModeOn() ? ' hidden' : ''}>
+    <div class="tabs"${state.view === 'agenda' ? ' hidden' : ''}>${fsListSegHtml()}<div class="tabs-inner fs-kind-chips"${fsListModeOn() ? ' hidden' : ''}>
       <button class="tab ${state.view==='touren'?'active':''}" data-act="view-touren">${fsIconHtml(DISC === 'wand' ? 'walk' : 'snow')}Touren</button>
       <button class="tab ${state.view==='huetten'?'active':''}" data-act="view-huetten">${fsIconHtml('hut')}Hütten</button>
       <button class="tab ${state.view==='gebiete'?'active':''}" data-act="view-gebiete">${fsIconHtml('mountain')}Gebiete</button>
@@ -6149,7 +6149,7 @@ function shellHtml__fix(){
   <div class="hero ${state.tourCategoryContext==='msl' ? 'hero-msl' : ''}">
     <div class="hero-top">
       <div class="brand">
-        <h1>${state.tourCategoryContext==='msl' ? 'Klettern' : 'Hochtour'}</h1>
+        <h1>${state.view === 'agenda' ? 'Termine' : state.tourCategoryContext==='msl' ? 'Klettern' : 'Hochtour'}</h1>
       </div>
       <details class="who who-menu">
         <summary aria-label="Menü: Konto, Daten und Anzeige">${fsIconHtml('menu')}${state.myName ? `<span class="who-initial" aria-hidden="true">${esc(state.myName.trim().charAt(0).toUpperCase())}</span>` : ''}</summary>
@@ -6164,7 +6164,7 @@ function shellHtml__fix(){
         </div>
       </details>
     </div>
-    <div class="tabs">${fsListSegHtml()}<div class="tabs-inner fs-kind-chips"${fsListModeOn() ? ' hidden' : ''}>
+    <div class="tabs"${state.view === 'agenda' ? ' hidden' : ''}>${fsListSegHtml()}<div class="tabs-inner fs-kind-chips"${fsListModeOn() ? ' hidden' : ''}>
       ${state.tourCategoryContext==='msl' ? `
         <button class="tab ${(state.view==='touren'||state.view==='msl')?'active':''}" data-act="view-tours-context">${fsIconHtml('climb')}Touren</button>
         <button class="tab ${state.view==='huetten'?'active':''}" data-act="view-huetten">${fsIconHtml('hut')}Hütten</button>

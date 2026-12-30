@@ -329,7 +329,8 @@ aus anderen Apps übernehmen.
   (`firebase deploy --only database` oder in der Firebase-Konsole einfügen). Zugriff nur für das Gruppenkonto
   (`auth.token.email === 'firn@spur.so'`); die Cloud Functions prüfen dasselbe (`requireAppAuth`), die Registrierung
   neuer Konten ist in der Konsole abgeschaltet. Die App und die Sicherung melden sich mit diesem Konto an.
-- Agenda: in jeder Gruppe nach Termindatum, spätestes zuoberst (`agendaViewHtml`).
+- Agenda: in jeder Gruppe nach Termindatum, spätestes zuoberst (`agendaViewHtml`); nur Gruppen mit Terminen, leer = Hinweis mit Knopf «Termin anlegen». Kopf in der Agenda «Termine» ohne Chips Touren · Hütten · Gebiete.
+- Wander-App: Ebene Wanderwege einmalig an (`wwDefault`), die SchweizMobil-Wanderrouten nicht mehr als Vorgabe (früher `wrDefault`, einmalig wieder ausgeschaltet).
 - Untere Leiste (`fs-nav`, `fsNavEnsure`/`fsNavSync`, auf Startkarte und in der Agenda): Karte (Blatt unten) · Meine Touren (Blatt Mitte) · «+» · Termine.
   «+» öffnet das Blatt «Neu» (`fsAddSheetOpen`): Neue Tour, Route planen, GPX hochladen, Gebiet bzw. Klettergebiet; darunter Mehrseillängen-Tour, Termin, Hütte,
   Geteilter Punkt. Solange die Leiste da ist, sind die alten Knöpfe (`.fs-fab`, `#fs-home-mapbtn`, `#agenda-tab-btn`) ausgeblendet; über Blättern, Formularen und Planer verschwindet sie.
