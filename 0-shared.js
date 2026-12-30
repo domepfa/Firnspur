@@ -3698,13 +3698,15 @@ function agendaViewHtml(){
       <button class="btn fs-fab" data-act="add-agenda">+ Neuer Termin</button>
     </div>
     ${fsYbAgendaCardHtml()}
-    ${state.agenda.length===0 ? `<div class="empty">
+    ${state.agenda.length===0 ? `<div class="empty fs-agenda-empty">
+      ${fsIconHtml('calendar')}
       <h3>Noch keine Termine geplant</h3>
       <p>Schlag einen Zeitraum und eine Tour vor – andere können sich direkt eintragen.</p>
-    </div>` : AGENDA_STATUS_ORDER.map(s=>`
+      <button type="button" class="btn" data-act="add-agenda">Termin anlegen</button>
+    </div>` : AGENDA_STATUS_ORDER.filter(s=> groups[s].length).map(s=>`
     <div class="detail-section" style="margin-bottom:24px;">
       <h4>${AGENDA_STATUS_LABELS[s]} (${groups[s].length})</h4>
-      ${groups[s].length ? `<div class="grid" style="margin-top:6px;">${groups[s].map(agendaCardHtml).join('')}</div>` : `<p style="font-size:13px; color:var(--ink-faint); margin:4px 0 0 0;">–</p>`}
+      <div class="grid" style="margin-top:6px;">${groups[s].map(agendaCardHtml).join('')}</div>
     </div>`).join('')}
   `;
 }
@@ -8389,9 +8391,13 @@ function fsmPrefs(){
     if(!p.on.includes('tourrisiko')) p.on.push('tourrisiko');
     fsmSavePrefs(p);
   }
-  if(fsAppKey() === 'wandern' && !p.wrDefault){
+  // Wander-App: zu Beginn die ruhigen Wanderwege (die bunten SchweizMobil-Routen nur auf Wunsch); einmalig,
+  // auch auf Geräten, die früher die Wanderrouten als Vorgabe bekamen (danach gilt die eigene Wahl)
+  if(fsAppKey() === 'wandern' && !p.wwDefault){
+    p.wwDefault = true;
+    if(p.wrDefault) p.on = p.on.filter(id=> id !== 'wanderrouten');
     p.wrDefault = true;
-    if(!p.on.includes('wanderrouten')) p.on.push('wanderrouten');
+    if(!p.on.includes('wanderwege')) p.on.push('wanderwege');
     fsmSavePrefs(p);
   }
   return p;

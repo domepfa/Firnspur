@@ -4088,3 +4088,7 @@ html.fs-dark .fs-snap-chip{ background:var(--paper-2); color:var(--ink); }
 .fs-acc-body > .detail-section > h4:first-child, .fs-acc-body > .fs-rc > h4:first-child, .fs-acc-body .fs-slf-head > b{ display:none; }
 .fs-acc{ scroll-margin-top:110px; }
 .fs-acc-body > .fs-slf{ border:0; border-radius:0; padding:8px 0 0; margin:0; background:none; box-shadow:none; }
+.fs-agenda-empty{ text-align:center; }
+.fs-agenda-empty > svg, .fs-agenda-empty > .fs-icon{ width:40px; height:40px; color:var(--ice-deep); margin:0 auto 6px; display:block; }
+.fs-agenda-empty .btn{ margin-top:12px; min-height:48px; padding:0 24px; }
+.hero .tabs[hidden]{ display:none; }
