@@ -131,11 +131,13 @@ aus anderen Apps übernehmen.
   sortiert nach Abstand zur nächsten Stelle der Tour, `fsTourWebcams`; auch in «Webcams meiner Touren» –, festgelegte zuerst: Feld `webcamPin`
   {id, name}, per Gedrückthalten); Schalter «Webcams in meinen Touren» im Profil-Menü (Gerät, `fs-theme`.cams).
   Webcam-Vollbild: seitlich durch alle Webcams derselben Stelle wischen (Streifen, Bedingungen, Karte im Ausschnitt), Beschriftung
-  und «Diese Webcam zuerst zeigen» (eigene Touren). «Webcams meiner Touren»: im Blatt «Meine Touren» oben Umschalter Liste · Webcams · Wetter (`fsListSegHtml`, `fsListMode`, `fsListModeSet`;
+  und «Diese Webcam zuerst zeigen» (eigene Touren). «Webcams meiner Touren»: im Blatt «Meine Touren» oben Umschalter Liste · Webcams · Passt (`fsListSegHtml`, `fsListMode`, `fsListModeSet`;
   Inhalt statt der Liste über `stageLayoutHtml` → `fsCamInlineHtml`, gefüllt von `fsCamInlineMount`/`fsCamWallWire`), darunter in «Liste» Chips Touren · Hütten · Gebiete (`.fs-kind-chips`);
   `fsOpenCamWall(view)` (Profil-Menü) schaltet nur um. Je Tour die Webcams zum Wischen, «Zur Tour →». Umschalter
-  «Wetter» (`fsWxWallLoad`/`fsWxWallDraw`): 5 Tage am Gipfel (Open-Meteo, ein Abruf für alle Touren, Symbole der Ortsprognose),
-  Wind, Nullgrad, sortieren nach bestem Wetter an einem Tag.
+  «Passt» (früher «Wetter»; `fsWxWallLoad`/`fsWxWallDraw`): Tag wählen (5 Tage, `fsCamWallOpts.sortDay`, ab 17 Uhr morgen), Touren in Gruppen Passt gut / Mit Vorsicht /
+  Eher nicht (`fsPasstJudge`: Lawinenrisiko der Route aus `fsLageSlf`, ohne Risiko die Stufe ≥ 4 bzw. 3; Wetter am Gipfel aus Open-Meteo + Ortsprognose:
+  Regen/Gewitter/≥ 5 mm/Wind ≥ 60 = eher nicht, Nebel/bedeckt/Schnee/Schauer/≥ 1 mm/Wind ≥ 40 = Vorsicht; schlechteres zählt; Firn Pluspunkt), Begründung in Worten,
+  «Eher nicht» zuerst nur eine Tour. Hinweis «keine Lawinenbeurteilung».
   Routen im Formular (Touren und Hütten gleich): Liste der Routen, «Route zeichnen» fragt zuerst die Art (`fsAskRouteKind`), öffnet die
   Karte im Vollbild in «Linie» (`fsEdNext`), «Übernehmen» führt zurück; gespeichert wird einmal im Formular. Zustiege/Abstiege als Liste im Formular
   (`fsRlFieldHtml`/`fsRlWire`, `fsRlCfg`: Hütte Sommer/Winter, Hochtour-Tour und Sektor Zustieg/Abstieg, Angaben aufklappbar), keine eigenen
