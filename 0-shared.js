@@ -15529,8 +15529,8 @@ function fsCamWallDraw(ov){
   const chip = (k, label)=> `<button type="button" class="chip ${fsCamWallOpts[k] ? 'on' : ''}" data-opt="${k}" aria-pressed="${!!fsCamWallOpts[k]}">${label}</button>`;
   const wx = fsCamWallOpts.view === 'wx';
   ov.querySelectorAll('[data-view]').forEach(b=>{ const on = b.getAttribute('data-view') === (wx ? 'wx' : 'cams'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  const hEl = ov.querySelector('.fs-camw-h'); if(hEl) hEl.textContent = wx ? 'Wetter' : 'Webcams';
-  ov.querySelector('.fs-camw-sub').textContent = wx ? 'Prognose am Gipfel, die nächsten 5 Tage. Tag antippen: nach dem besten Wetter an diesem Tag sortieren.' : 'Eine Webcam pro Tour – die festgelegte, sonst die nächste. Seitlich wischen: weitere Webcams.';
+  const hEl = ov.querySelector('.fs-camw-h'); if(hEl) hEl.textContent = wx ? 'Passt' : 'Webcams';
+  ov.querySelector('.fs-camw-sub').textContent = wx ? '' : 'Eine Webcam pro Tour – die festgelegte, sonst die nächste. Seitlich wischen: weitere Webcams.';
   if(wx){ ov.querySelector('.fs-camw-chips').innerHTML = chip('all', 'Alle Touren'); fsWxWallDraw(ov, tours); return; }
   ov.querySelector('.fs-camw-chips').innerHTML = chip('all', 'Alle Touren') + chip('fresh', 'Nur frische Bilder');
   const cards = tours.map(fsCamWallCardHtml).filter(Boolean);
@@ -15562,7 +15562,7 @@ function fsListSegHtml(){
   if(!FS_LISTMODE_VIEWS.includes(state.view)) return '';
   const m = fsListMode;
   const b = (k, ic, l)=> `<button type="button" class="${m === k ? 'on' : ''}" data-listmode="${k}" aria-pressed="${m === k}">${fsIconHtml(ic)}${l}</button>`;
-  return `<div class="fs-list-seg" role="tablist">${b('liste', 'list', 'Liste')}${b('cams', 'camera', 'Webcams')}${b('wx', 'cloud', 'Wetter')}</div>`;
+  return `<div class="fs-list-seg" role="tablist">${b('liste', 'list', 'Liste')}${b('cams', 'camera', 'Webcams')}${b('wx', 'checkc', 'Passt')}</div>`;
 }
 function fsCamInlineHtml(){
   return `<div class="fs-camw-inline"><p class="fs-camw-sub"></p><div class="fs-camw-chips chips"></div><div class="fs-camw-list"></div></div>`;
@@ -15580,7 +15580,7 @@ function fsCamWallWire(ov, inline){
     const v = e.target.closest('[data-view]');
     if(v){ fsCamWallOpts.view = v.getAttribute('data-view'); fsCamWallRemember(); fsCamWallDraw(ov); if(fsCamWallOpts.view === 'wx') fsWxWallLoad(ov); return; }
     const sd = e.target.closest('[data-sortday]');
-    if(sd){ const d = +sd.getAttribute('data-sortday'); fsCamWallOpts.sortDay = fsCamWallOpts.sortDay === d ? null : d; fsCamWallDraw(ov); return; }
+    if(sd){ const d = +sd.getAttribute('data-sortday'); fsCamWallOpts.sortDay = d; fsCamWallDraw(ov); return; }
     const o = e.target.closest('[data-opt]');
     if(o){ const k = o.getAttribute('data-opt'); fsCamWallOpts[k] = !fsCamWallOpts[k]; fsCamWallDraw(ov); if(k === 'all'){ fsCamWallLoad(ov); if(fsCamWallOpts.view === 'wx') fsWxWallLoad(ov); } return; }
     const go = e.target.closest('[data-go]');
@@ -15675,26 +15675,68 @@ function fsWxWallDay(t, i){
   return {date, icon, firn: !!(fj && fj.k === 'firn'), tmax: d.temperature_2m_max[i], tmin: d.temperature_2m_min[i], pr: d.precipitation_sum[i] || 0, sn: d.snowfall_sum[i] || 0, wind: d.wind_speed_10m_max[i] || 0, fz,
     rank: (FS_WX_RANK[icon.replace(/^wx-(n-)?/, '')] ?? 5) * 10 + Math.min(20, (d.precipitation_sum[i] || 0) * 2) + Math.max(0, (d.wind_speed_10m_max[i] || 0) - 30) / 3};
 }
+// «Passt»: Touren eines Tages in drei Gruppen nach Lawinenrisiko der Route (bzw. Stufe) und Wetter am Gipfel; Firn als Pluspunkt.
+const FS_PASST_WX = {sun: 'Sonnig', mostlysun: 'Meist sonnig', partly: 'Teils bewölkt', mostcloud: 'Meist bewölkt', fog: 'Nebel', overcast: 'Bedeckt', showers: 'Schauer',
+  snowshowers: 'Schneeschauer', lightrain: 'Leichter Regen', sleet: 'Schneeregen', rain: 'Regen', snow: 'Schneefall', heavyrain: 'Starker Regen', storm: 'Gewitter'};
+const FS_PASST_GROUPS = [['ok', 'Passt gut', 'lo'], ['mid', 'Mit Vorsicht', 'mid'], ['bad', 'Eher nicht', 'hi']];
+function fsPasstJudge(t, i){
+  const x = fsWxWallDay(t, i);
+  if(!x) return null;
+  const k = x.icon.replace(/^wx-(n-)?/, ''), lab = FS_PASST_WX[k] || '';
+  const wxBad = ['rain', 'heavyrain', 'storm'].includes(k) || x.pr >= 5 || x.wind >= 60;
+  const wxMid = !wxBad && (['fog', 'overcast', 'showers', 'snowshowers', 'snow', 'lightrain', 'sleet', 'mostcloud'].includes(k) || x.pr >= 1 || x.wind >= 40);
+  const sl = fsLageSlf(t, i);
+  let av = 'ok';
+  if(sl){
+    if(sl.risk) av = sl.risk === 'hi' ? 'bad' : sl.risk === 'mid' ? 'mid' : 'ok';
+    else av = sl.level >= 4 ? 'bad' : sl.level >= 3 ? 'mid' : 'ok';
+  }
+  const wv = wxBad ? 'bad' : wxMid ? 'mid' : 'ok', ord = {ok: 0, mid: 1, bad: 2};
+  const grp = ord[av] >= ord[wv] ? av : wv;
+  const why = [lab];
+  if(x.wind >= 30) why.push((wv !== 'ok' && x.wind >= 40 && !wxBad ? 'aber ' : '') + 'Wind ' + Math.round(x.wind / 5) * 5 + ' km/h');
+  else why.push('Wind ' + Math.round(x.wind / 5) * 5 + ' km/h');
+  if(x.sn >= 1) why.push(Math.round(x.sn) + ' cm Schnee'); else if(x.pr >= 1) why.push(Math.round(x.pr) + ' mm');
+  let txt = why.filter(Boolean).join(', ');
+  if(av !== 'ok' && ord[av] >= ord[wv]) txt += ' – ' + (sl.risk ? 'Lawinenrisiko der Route ' + FS_RISK[sl.risk].label : 'Lawinengefahr ' + String(sl.label).toLowerCase());
+  return {x, sl, grp, txt, score: ord[grp] * 1000 + x.rank - (x.firn ? 5 : 0)};
+}
 function fsWxWallDraw(ov, tours){
   const list = ov.querySelector('.fs-camw-list');
   if(!fsWxWall.data){ list.innerHTML = `<p class="fs-camw-more">${fsWxWall.err || 'Wetter wird geladen …'}</p>`; return; }
   const first = tours.find(t=> fsWxWall.data[t.id]);
   const days = first ? fsWxWall.data[first.id].d.time : [];
-  const wd = date=> date === fsToday() ? 'Heute' : new Date(date + 'T12:00:00').toLocaleDateString('de-CH', {weekday: 'short'}).replace('.', '');
-  const sd = fsCamWallOpts.sortDay;
-  ov.querySelector('.fs-camw-chips').innerHTML += `<span class="fs-wxw-sortlbl">Bestes Wetter:</span>` + days.map((d, i)=> `<button type="button" class="chip ${sd === i ? 'on' : ''}" data-sortday="${i}" aria-pressed="${sd === i}">${wd(d)}</button>`).join('');
-  let ts = tours.filter(t=> fsWxWall.data[t.id]);
-  if(sd != null) ts = ts.slice().sort((a, b)=> (fsWxWallDay(a, sd) || {rank: 99}).rank - (fsWxWallDay(b, sd) || {rank: 99}).rank);
-  const r0 = v=> Math.round(v);
-  list.innerHTML = ts.map(t=>{
-    const w = fsWxWall.data[t.id], ds = days.map((_, i)=> fsWxWallDay(t, i));
-    const wmax = ds.reduce((m, x, i)=> x && x.wind > (m ? m.wind : -1) ? Object.assign({i}, x) : m, null);
-    const fz = sd != null && ds[sd] && ds[sd].fz != null ? ds[sd] : ds.find(x=> x && x.fz != null);
-    const foot = [w.ele ? 'Gipfel ' + fsRcFmtE(w.ele) + ' m' : '', wmax && wmax.wind >= 20 ? 'Wind ' + wd(wmax.date) + ' ' + r0(wmax.wind) + ' km/h' : '', fz ? 'Nullgrad ' + wd(fz.date) + ' ' + fsRcFmtE(Math.round(fz.fz / 100) * 100) + ' m' : ''].filter(Boolean).join(' · ');
-    return `<div class="fs-wxw-card" data-tour="${esc(t.id)}"><div class="fs-wxw-h"><b>${esc(t.name || '')}</b>${t.difficulty ? `<em>${esc(t.difficulty)}</em>` : ''}${fsCardSlfHtml(t)}<button type="button" class="fs-camw-go" data-go="${esc(t.id)}">Zur Tour →</button></div>
-      <div class="fs-wxw-days">${ds.map((x, i)=> x ? `<div class="fs-wxw-d${sd === i ? ' on' : ''}"><span>${wd(x.date)}</span>${fsIconHtml(x.icon)}<b>${r0(x.tmax)}°</b><i>${r0(x.tmin)}°</i><em class="${x.sn >= 1 ? 'wx-p-snow' : 'wx-p-rain'}">${x.sn >= 1 ? fsIconHtml('snow') + r0(x.sn) + ' cm' : x.pr >= 0.5 ? fsIconHtml('drop') + x.pr.toFixed(x.pr < 10 ? 1 : 0) + ' mm' : ''}</em>${x.firn ? '<small class="fs-wxw-firn">Firn</small>' : ''}</div>` : '<div class="fs-wxw-d"></div>').join('')}</div>
-      ${foot ? `<p class="fs-wxw-f">${esc(foot)}</p>` : ''}</div>`;
-  }).join('') + `<p class="fs-camw-more">Open-Meteo (Modelle MeteoSchweiz), gerechnet auf Gipfelhöhe; Symbole aus der nächsten MeteoSchweiz-Ortsprognose.${fsAppKey() === 'firnspur' ? ' «Firn»: Faustregel aus Nacht, Neuschnee und Temperatur am Gipfel – Zeiten in der Tour.' : ''}</p>`;
+  const wd = date=> date === fsToday() ? 'Heute' : date === fsFirnDayShift(fsToday(), 1) ? 'Morgen' : (d=> FS_WX_DAYS[d.getDay()] + ' ' + d.getDate() + '.')(new Date(date + 'T12:00:00'));
+  let sd = fsCamWallOpts.sortDay;
+  if(sd == null || sd >= days.length){ sd = new Date().getHours() >= 17 && days.length > 1 ? 1 : 0; fsCamWallOpts.sortDay = sd; }
+  ov.querySelector('.fs-camw-chips').innerHTML += `<div class="fs-passt-days">${days.map((d, i)=> `<button type="button" class="${sd === i ? 'on' : ''}" data-sortday="${i}" aria-pressed="${sd === i}">${wd(d)}</button>`).join('')}</div>`;
+  const ts = tours.filter(t=> fsWxWall.data[t.id]);
+  const js = ts.map(t=> ({t, j: fsPasstJudge(t, sd)})).filter(o=> o.j).sort((a, b)=> a.j.score - b.j.score);
+  const sub = ov.querySelector('.fs-camw-sub');
+  if(sub) sub.textContent = `${js.length} Touren für ${sd === 0 ? 'heute' : sd === 1 ? 'morgen' : wd(days[sd])}, nach ${fsAppKey() === 'wandern' ? 'Wetter am Gipfel' : 'Lawinenrisiko der Route, Wetter am Gipfel und Firn'} sortiert.`;
+  const open = ov._passtOpen || (ov._passtOpen = {});
+  const row = ({t, j})=>{
+    const x = j.x, sl = j.sl, chips = [];
+    if(sl){
+      chips.push(`<i class="fs-passt-lvl" style="--lvl:${sl.color}; color:${sl.level >= 3 ? '#fff' : '#0F1E27'}">${fsSlfLevelTxt(sl.level, sl.sub)}</i>`);
+      if(sl.risk) chips.push(`<span class="fs-passt-c fs-lage-rk is-${sl.risk}">Risiko ${esc(FS_RISK[sl.risk].label)}</span>`);
+      else if(sl.outlook) chips.push('<span class="fs-passt-c">Ausblick</span>');
+      if(sl.probs && sl.probs[0] && j.grp !== 'ok') chips.push(`<span class="fs-passt-c">${esc(fsLageProbTxt(sl.probs[0]))}</span>`);
+    }
+    if(x.firn) chips.push('<span class="fs-passt-c is-firn">Firn</span>');
+    return `<button type="button" class="fs-passt-r" data-go="${esc(t.id)}"><span class="wx">${fsIconHtml(x.icon)}<b>${Math.round(x.tmax)}°</b></span>
+      <span class="tx"><b>${esc(t.name || '')}</b><span>${esc(j.txt)}</span>${chips.length ? `<span class="ch">${chips.join('')}</span>` : ''}</span>${fsIconHtml('chevright')}</button>`;
+  };
+  const pend = ts.some(t=>{ const p = fsTourPlace(t), c = p && typeof fsCardSlf !== 'undefined' && fsCardSlf.get(p.lat.toFixed(2) + ',' + p.lon.toFixed(2)); return c && c.status === 'loading'; });
+  if(pend && !ov._passtWait){ ov._passtWait = setTimeout(()=>{ ov._passtWait = 0; if(document.body.contains(ov) && fsCamWallOpts.view === 'wx') fsCamWallDraw(ov); }, 1500); }
+  list.innerHTML = FS_PASST_GROUPS.map(([g, label, c])=>{
+    const items = js.filter(o=> o.j.grp === g);
+    if(!items.length) return '';
+    const max = g === 'bad' && !open[g] ? 1 : items.length;
+    return `<h5 class="fs-passt-h"><i style="background:var(--risk-${c})"></i>${label} · ${items.length}</h5>${items.slice(0, max).map(row).join('')}
+      ${items.length > max ? `<button type="button" class="fs-passt-more" data-passt-more="${g}">${items.length - max} weitere anzeigen</button>` : ''}`;
+  }).join('') + `<p class="fs-camw-more">Eine Hilfe zum Vorauswählen, keine Lawinenbeurteilung. ${fsAppKey() === 'wandern' ? '' : 'Lawinenrisiko der Route (Reduktionsmethode, nur mit Bulletin des Tages) zählt zuerst, sonst die Stufe; '}dann Wetter, Wind und Niederschlag am Gipfel (Open-Meteo, Modelle MeteoSchweiz; Symbole der nächsten Ortsprognose)${fsAppKey() === 'firnspur' ? '; «Firn» nach der Faustregel am Gipfel als Pluspunkt' : ''}.</p>`;
+  list.querySelectorAll('[data-passt-more]').forEach(b=> b.onclick = (e)=>{ e.stopPropagation(); open[b.getAttribute('data-passt-more')] = true; fsCamWallDraw(ov); });
 }
 document.addEventListener('click', (e)=>{ const b = e.target.closest && e.target.closest('.fs-home-cams'); if(b){ e.stopPropagation(); fsOpenCamWall(b.getAttribute('data-view') || 'cams'); } }, true);
 

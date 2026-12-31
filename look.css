@@ -4092,3 +4092,23 @@ html.fs-dark .fs-snap-chip{ background:var(--paper-2); color:var(--ink); }
 .fs-agenda-empty > svg, .fs-agenda-empty > .fs-icon{ width:40px; height:40px; color:var(--ice-deep); margin:0 auto 6px; display:block; }
 .fs-agenda-empty .btn{ margin-top:12px; min-height:48px; padding:0 24px; }
 .hero .tabs[hidden]{ display:none; }
+
+/* ===== Passt: Touren eines Tages nach Lawinenrisiko und Wetter ===== */
+.fs-passt-days{ display:flex; gap:6px; width:100%; margin:2px 0 0; }
+.fs-passt-days button{ flex:1; min-height:44px; border:0; border-radius:12px; background:var(--line-soft); font:inherit; font-size:13.5px; font-weight:700; color:var(--ink); cursor:pointer; white-space:nowrap; padding:0 4px; }
+.fs-passt-days button.on{ background:var(--ice-deep); color:#fff; }
+.fs-passt-h{ display:flex; align-items:center; gap:8px; margin:16px 2px 8px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
+.fs-passt-h i{ width:10px; height:10px; border-radius:50%; display:inline-block; }
+.fs-passt-r{ display:flex; align-items:center; gap:12px; width:100%; margin:0 0 8px; padding:10px 12px; border:1px solid var(--line); border-radius:14px; background:var(--paper); font:inherit; color:var(--ink); text-align:left; cursor:pointer; }
+.fs-passt-r .wx{ width:40px; flex:none; display:flex; flex-direction:column; align-items:center; gap:2px; }
+.fs-passt-r .wx svg, .fs-passt-r .wx .fs-icon{ width:30px; height:30px; }
+.fs-passt-r .wx b{ font-size:13px; }
+.fs-passt-r .tx{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.fs-passt-r .tx > b{ font-size:15px; }
+.fs-passt-r .tx > span:not(.ch){ font-size:12.5px; color:var(--ink-soft); line-height:1.35; }
+.fs-passt-r .ch{ display:flex; flex-wrap:wrap; gap:5px; margin-top:4px; }
+.fs-passt-r > svg, .fs-passt-r > .fs-icon{ width:18px; height:18px; flex:none; color:var(--ink-faint); }
+.fs-passt-lvl{ font-style:normal; font-weight:800; font-size:11.5px; padding:3px 7px; border-radius:7px; background:var(--lvl); }
+.fs-passt-c{ font-size:11.5px; font-weight:700; padding:3px 7px; border-radius:7px; background:var(--line-soft); color:var(--ink-soft); }
+.fs-passt-c.is-firn{ background:var(--ice-light); color:var(--accent-ink); }
+.fs-passt-more{ display:block; width:100%; min-height:44px; border:0; background:none; font:inherit; font-weight:700; color:var(--ice-deep); cursor:pointer; }
