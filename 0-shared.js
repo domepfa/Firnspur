@@ -10087,7 +10087,9 @@ function fsHomeWireHold(ml){
   if(!ml || ml._fsHomeHold) return;
   ml._fsHomeHold = true;
   // Nur in der Startansicht auf freier Karte (nicht im Planer, nicht in Tour/Gebiet, nicht auf Punkten)
-  const ok = ev=> !fsCtxUsesHome && !fsPlanner && !fsScanAimSt && !ml._fsPtClose && document.documentElement.classList.contains('fs-mapmode') && !(typeof state !== 'undefined' && state.modal)
+  // Auch mit offener Tour/Hütte/Gebiet, wenn das Blatt klein unten steht (Karte sichtbar)
+  const ctxPeek = ()=> fsCtxUsesHome && fsCtxOwner === 'ctx' && fsSheetDetent === 'peek' && !document.querySelector('#fullscreen-map-overlay[style*="block"]');
+  const ok = ev=> !fsPlanner && !fsScanAimSt && !ml._fsPtClose && (ctxPeek() || (!fsCtxUsesHome && document.documentElement.classList.contains('fs-mapmode') && !(typeof state !== 'undefined' && state.modal)))
     && !(ev && ev.target && ev.target.closest && ev.target.closest('.maplibregl-marker, .maplibregl-popup, .fsm-ctlbox, .fsm-search-box'));
   ml.on('contextmenu', (e)=>{ if(e.originalEvent && e.originalEvent._fsmHandled) return; if(ok(e.originalEvent)) fsHomePointOffer(e.lngLat); });
   let timer = null, start = null;

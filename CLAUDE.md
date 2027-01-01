@@ -107,6 +107,7 @@ aus anderen Apps übernehmen.
   `fsTourRisk`, Link ins Bulletin), «Wichtig», dann «Route und Lawinen» (`fsRlwHtml`: drei Zeilen steilste Stelle / Strecke über 30° / Problembereich + Profil der ersten Route,
   Steckbrief und Routen-Check unter «Einzelheiten»), danach «Weitere Angaben» zugeklappt mit Kurzzeile (`fsTdSection(…, sub)`, `fsTdSub`, offen/zu `fs-wx-acc` `td-<Abschnitt>`;
   Sprünge öffnen sie über `fsOpenUp`). Keine Sprungleiste mehr; Status/Nachtragen stehen unter «Mehr».
+  Langes Drücken auf die Karte («Punkt hier», `fsHomeWireHold`) geht auch bei offener Tour/Hütte/Gebiet, wenn das Blatt klein unten steht (`fsSheetDetent` 'peek').
 - Routen-Steckbrief in der Tour vor dem Routen-Check (`fsStbHtml`/`fsStbBodyHtml`): Rosette Exposition × Höhe (innen hoch, 1–4 Ringe, eine Grenze rastet
   auf der Bulletin-Höhe ein `fsStbBands`), dunkler = mehr Strecke, Bögen = steilste Klasse im Feld, gestrichelt = Rand des Problembereichs; je Route
   wählbar oder «Alle» (`fsStbSel`, Rechnung `fsStbRun` = `fsRcCompute`, gleicher Cache `fsRcCache`); Kurzfassung als Chips, Hinweis je Problembereich;
