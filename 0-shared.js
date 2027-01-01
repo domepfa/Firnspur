@@ -2005,6 +2005,7 @@ function fsEdRelease(fm){
 function fsCtxRelease(owner){
   if((owner || 'ctx') !== fsCtxOwner) return;
   fsCtxOwner = '';
+  if(typeof fsStbDot !== 'undefined' && fsStbDot){ try{ fsStbDot.remove(); }catch(e){} } // Stelle aus dem Profil nicht stehen lassen
   const map = fsHomeMap;
   if(map) map._fsGzKey = null;
   // 3D bleibt an (dieselbe Karte); nur ein früher gesetzter Rand wird zurückgesetzt
