@@ -17287,6 +17287,8 @@ document.addEventListener('click', (e)=>{
    Oben in der Tour eine Karte mit den 5 Tagen und je einer Zeile Wetter, Lawinen, Schnee, Firn für den gewählten Tag
    (Daten aus denselben Abrufen wie die Abschnitte im Reiter Wetter). Zeile antippen = Abschnitt im Reiter Wetter aufklappen.
    Abschnitte im Reiter Wetter: <details> mit Kurzzeile; offen/zu merkt das Gerät (fs-wx-acc). */
+// Alle zugeklappten Abschnitte um ein Element öffnen (Sprung zu einer Stelle in der Tour)
+function fsOpenUp(el){ let d = el && el.parentElement && el.parentElement.closest('details'); while(d){ d.open = true; d = d.parentElement && d.parentElement.closest('details'); } }
 function fsAccState(){ try{ return JSON.parse(localStorage.getItem('fs-wx-acc') || '{}') || {}; }catch(e){ return {}; } }
 function fsAcc(key, title, sub, html, defOpen){
   if(!html || !String(html).trim()) return '';
@@ -17308,7 +17310,7 @@ document.addEventListener('click', (e)=>{
   const d = root.querySelector('details.fs-acc[data-acc="' + b.getAttribute('data-acc-go') + '"]');
   if(!d) return;
   e.preventDefault(); e.stopPropagation();
-  d.open = true;
+  fsOpenUp(d); d.open = true;
   d.scrollIntoView({behavior: 'smooth', block: 'start'});
 }, true);
 const FS_LAGE_LVL = ['', 'Gering', 'Mässig', 'Erheblich', 'Gross', 'Sehr gross'];
@@ -17323,7 +17325,7 @@ function fsLageSlf(t, day){
   if(b){
     const r0 = b.ratings[0], rk = b === cc.r.cur ? fsTourRisk(t, b) : null, rkI = rk && FS_RISK[rk.lvl];
     return {level: r0.level, sub: r0.sub, color: r0.color, label: r0.label, risk: rkI ? rk.lvl : '', riskTxt: rkI ? rkI.label : '',
-      probs: fsRcSlfProblems(b), txt: fsSlfLevelTxt(r0.level, r0.sub) + ' ' + r0.label};
+      why: rk && rk.why ? rk.why[0] : '', descr: b.descr || '', probs: fsRcSlfProblems(b), txt: fsSlfLevelTxt(r0.level, r0.sub) + ' ' + r0.label};
   }
   const any = cc.r.cur || cc.r.next, ev = any && (any.evo || []).find(x=> x.date === D && x.level);
   return ev ? {level: ev.level, sub: ev.sub, color: ev.color, label: FS_LAGE_LVL[ev.level] || '', probs: [], outlook: true, txt: fsSlfLevelTxt(ev.level, ev.sub) + ' ' + (FS_LAGE_LVL[ev.level] || '')} : null;
@@ -17402,6 +17404,14 @@ function fsLageCardHtml(t, c, day, tabs, dayLbl){
     const title = esc(sl.label) + (sl.riskTxt ? ` · <span class="fs-lage-rk is-${sl.risk}">Risiko ${esc(sl.riskTxt)}</span>` : '');
     const sub = sl.outlook ? 'Ausblick laut Bulletin' : sl.probs.length ? sl.probs.slice(0, 2).map(fsLageProbTxt).join('; ') : 'Keine ausgeprägten Lawinenprobleme';
     row('slf', badge, title, esc(sub));
+    // Kurz-Bulletin: erster Satz der Gefahrenbeschreibung und was das für die Route heisst
+    if(!sl.outlook){
+      let d1 = '';
+      try{ d1 = (new DOMParser().parseFromString(String(sl.descr), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim(); }catch(e){}
+      const m1 = d1.match(/^.{20,220}?[.!](?=\s|$)/); d1 = m1 ? m1[0] : d1.length > 200 ? d1.slice(0, 198).replace(/\s+\S*$/, '') + ' …' : d1;
+      const verd = sl.risk ? `<p class="fs-lage-verd is-${sl.risk}"><b>Deine Route: Lawinenrisiko ${esc(sl.riskTxt.toLowerCase())}.</b> ${esc(sl.why ? sl.why.charAt(0).toUpperCase() + sl.why.slice(1) + '.' : '')}</p>` : '';
+      if(d1 || verd) rows.push(`<div class="fs-lage-bul">${d1 ? `<p>${esc(d1)}</p>` : ''}${verd}<button type="button" class="fs-lage-more" data-acc-go="slf">Ganzes Bulletin und Entwicklung${fsIconHtml('chevright')}</button></div>`);
+    }
   }
   if(fsSnowStoryShow(t)){
     const cd = fsLageCond(t), sm = fsSnowCache(t);
@@ -24669,7 +24679,7 @@ function fsStbBodyHtml(t){
   const legend = `<div class="fs-stb-leg"><span><i class="fs-stb-sw lo"></i>wenig</span><span><i class="fs-stb-sw hi"></i>viel Strecke</span>${usedK.map(k=> `<span><i class="fs-rc-f${k}"></i>${FS_RC_CLASSES[k - 1].label}</span>`).join('')}${m.withBul && m.probs.length ? '<span><i class="fs-stb-sw pr"></i>Problembereich heute</span>' : ''}</div>`;
   // Profil nur für eine einzelne Route
   let prof = '';
-  if(list.length === 1 && chosen.length === 1){
+  if(list.length === 1 && chosen.length === 1 && sel !== 0){ // erste Route: Profil steht schon oben in «Route und Lawinen»
     const res = list[0].res, pm = fsRcModel(res, fsRcWithBulletin());
     const top = res.pts.reduce((a, p)=> (p.ele != null && (!a || p.ele > a.ele)) ? p : a, null);
     const marks = [];
@@ -24686,6 +24696,45 @@ function fsStbHtml(t){
   if(!fsStbRoutes(t).length) return '';
   return `<div class="fs-stb" data-stb="${esc(t.id)}"><h4 class="fs-rc-title">${fsIconHtml('compass')}Routen-Steckbrief</h4><div class="fs-stb-body">${fsStbBodyHtml(t)}</div></div>`;
 }
+/* ===== Route und Lawinen (Tour, Kurzfassung) =====
+   Drei Zeilen zur ersten Route (steilste Stelle, Strecke über 30°, Problembereich des Bulletins) und das Profil mit Start,
+   Gipfel und steilster Stelle (antippen = Stelle auf der Karte). Steckbrief (Rosette) und Routen-Check nur aufgeklappt.
+   Rechnung und Cache wie der Routen-Check (fsRcRun, fsRcCache). */
+function fsRlwBodyHtml(t){
+  const c = fsRcLine(t);
+  if(!c) return '';
+  const key = fsRcKey(t, c), res = fsRcCache.get(key);
+  if(!res){ setTimeout(()=> fsRcRun(key, t), 0); return '<p class="fs-rc-note">Steilheit entlang der Linie wird geladen …</p>'; }
+  if(res.error || !res.pts || !res.pts.length) return '<p class="fs-rc-note">' + esc(res.error || 'Keine Angaben zur Linie.') + '</p>';
+  const wb = fsRcWithBulletin(), m = fsRcModel(res, wb), st = m.steep, lines = [];
+  if(!m.maxK) lines.push('Keine Stelle steiler als 30°');
+  else {
+    lines.push(`Steilste Stelle <b>${FS_RC_CLASSES[m.maxK - 1].label}</b>${st.ai != null ? ' in ' + FS_RC_ASP_LONG[FS_RC_ASP[st.ai]] : ''}${st.ele != null ? ' auf ' + fsRcFmtE(st.ele) + ' m' : ''}`);
+    lines.push(`<b>${fsRcFmtM(m.len(1))}</b> steiler als 30°${m.len(2) ? `, davon <b>${fsRcFmtM(m.len(2))}</b> über 35°` : ''}`);
+  }
+  if(wb && m.bul){
+    if(!m.probs.length) lines.push('Das Bulletin nennt keine Lawinenprobleme');
+    else if(!m.critLen) lines.push('<b>Keine</b> steile Stelle im Problembereich des Bulletins');
+    else lines.push(`<b>${fsRcFmtM(m.critLen)}</b> steil im Problembereich (${esc(Array.from(new Set(m.probs.filter(pr=> res.pts.some(p=> p.k >= 1 && fsRcInProblem(p, pr))).map(pr=> pr.type))).join(', '))})`);
+  }
+  const top = res.pts.reduce((a, p)=> (p.ele != null && (!a || p.ele > a.ele)) ? p : a, null), marks = [];
+  if(res.pts[0].ele != null) marks.push({p: res.pts[0], label: 'Start', anchor: 'start'});
+  if(top && top !== res.pts[0]) marks.push({p: top, label: top.d > res.total * 0.85 ? 'Gipfel' : 'Höchster Punkt', anchor: top.d > res.total * 0.8 ? 'end' : 'middle'});
+  if(st && st.ele != null && Math.abs(st.d - (top ? top.d : -1e9)) > res.total * 0.2 && st.d > res.total * 0.15) marks.push({p: st, label: 'Steilste Stelle', anchor: 'middle'});
+  const prof = `<div class="fs-stb-prof" data-stb-key="${esc(key)}">${fsRcProfileSvg(m, false, marks).replace(/ role="button" tabindex="0" data-rc-open aria-label="Routen-Check gross ansehen"/, ' role="img" aria-label="Höhenprofil, antippen zeigt die Stelle auf der Karte"')}</div><p class="fs-stb-read" aria-live="polite">Profil antippen zeigt die Stelle auf der Karte.</p>`;
+  const n = fsTourRoutes(t).length;
+  return `<ul class="fs-rlw-list">${lines.map(l=> `<li>${l}</li>`).join('')}</ul>${n > 1 ? `<p class="fs-rlw-which">Erste Route: ${esc(fsRouteTitle(fsTourRoutes(t)[0]))}</p>` : ''}${prof}`;
+}
+function fsRlwHtml(t){
+  if(!fsRcLine(t)) return '';
+  const more = fsStbHtml(t) + fsRouteCheckHtml(t);
+  return `<section class="fs-rlw" data-rlw="${esc(t.id)}"><h4 class="fs-rlw-h">${fsRcWithBulletin() ? 'Route und Lawinen' : 'Route'}</h4><div class="fs-rlw-body">${fsRlwBodyHtml(t)}</div>
+    ${more ? fsAcc('rlw-more', 'Einzelheiten', 'Exposition und Höhe, Routen-Check, Hänge über der Spur, Hang-Scan', more) : ''}</section>`;
+}
+document.addEventListener('fs-rc-done', (e)=>{
+  const t = (state.tours || []).find(x=> x.id === e.detail);
+  if(t) document.querySelectorAll('.fs-rlw[data-rlw="' + CSS.escape(t.id) + '"] > .fs-rlw-body').forEach(el=>{ el.innerHTML = fsRlwBodyHtml(t); });
+});
 let fsStbDot = null;
 function fsStbShow(box, key, clientX){
   const res = fsRcCache.get(key), svg = box.querySelector('svg');
@@ -25721,11 +25770,11 @@ function fsScanCardHtml(res, k){
    Leere Abschnitte fallen weg; die Sprungleiste zeigt nur, was es gibt. */
 // [Schlüssel, Titel, kurzer Name in der Sprungleiste, Icon]
 const FS_TD_SECTIONS = [
-  ['beschreibung', 'Beschreibung', 'Info', 'note'], ['orte', 'Orte', 'Orte', 'pin'],
-  ['bedingungen', 'Wetter', 'Wetter', 'partly'], ['anreise', 'Anreise', 'Anreise', 'car'],
+  ['beschreibung', 'Beschreibung', 'Info', 'note'], ['orte', 'Karte und Punkte', 'Orte', 'pin'],
+  ['bedingungen', 'Wetter im Detail', 'Wetter', 'partly'], ['anreise', 'Anreise', 'Anreise', 'car'],
   ['mehr', 'Mehr', 'Mehr', 'more'], ['erfahrungen', 'Erfahrungen', 'Logbuch', 'users'] // Logbuch zuunterst
 ];
-function fsTdSection(key, id, inner, title){
+function fsTdSection(key, id, inner, title, sub){
   // inner: HTML oder {html, editOnly} – editOnly: nur im Bearbeiten-Modus sichtbar (z. B. leeres Logbuch)
   const editOnly = !!(inner && typeof inner === 'object' && inner.editOnly);
   if(inner && typeof inner === 'object') inner = inner.html;
@@ -25733,25 +25782,36 @@ function fsTdSection(key, id, inner, title){
   const label = title || (FS_TD_SECTIONS.find(x=> x[0] === key) || [key, key])[1];
   // Gleichlautende Unterüberschrift (z. B. «Bedingungen», «Anreise» aus den Bausteinen) einmal weglassen
   inner = String(inner).replace(new RegExp('<h4([^>]*)>\\s*' + label + '\\s*</h4>', 'i'), '');
+  if(sub != null) return `<section class="fs-td-sec fs-td-fold${editOnly ? ' fs-td-editonly' : ''}" id="td-${key}-${esc(id)}" data-td="${key}">${fsAcc('td-' + key, label, sub, inner)}</section>`;
   return `<section class="fs-td-sec${editOnly ? ' fs-td-editonly' : ''}" id="td-${key}-${esc(id)}" data-td="${key}"><h3 class="fs-td-h">${label}</h3>${inner}</section>`;
 }
 // sections: {beschreibung:'html', orte:'html', …} – gibt Sprungleiste + Abschnitte zurück
 function fsTdBodyHtml(id, sections){
   const htmlOf = v=> (v && typeof v === 'object') ? v.html : v;
-  // Routen-Check unter der Karte, sobald die Tour eine Linie hat
   const rcTour = (typeof state !== 'undefined' && Array.isArray(state.tours)) ? state.tours.find(x=> x.id === id) : null;
-  if(rcTour && typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + fsStbHtml(rcTour) + fsRouteCheckHtml(rcTour)});
-  // Handyempfang nach Wetter und Lawinen (am Ende von «Wetter»), sonst nach dem Routen-Check
+  // Handyempfang am Ende von «Wetter», sonst unter den Orten
   if(rcTour){ const nh = fsNetHtml(rcTour), b = sections.bedingungen, bh = b && typeof b === 'object' ? b.html : b;
     if(nh){ const nha = fsAcc('net', 'Handyempfang', fsNetTourText(rcTour).replace(/\.$/, ''), nh);
       if(bh && String(bh).trim()) sections = Object.assign({}, sections, {bedingungen: typeof b === 'object' ? Object.assign({}, b, {html: bh + nha}) : bh + nha});
       else if(typeof sections.orte === 'string' && sections.orte.trim()) sections = Object.assign({}, sections, {orte: sections.orte + nh}); } }
   const present = FS_TD_SECTIONS.filter(([k])=> htmlOf(sections[k]) && String(htmlOf(sections[k])).trim());
-  // Leiste nur mit Abschnitten, die im Lesemodus sichtbar sind
-  const shown = present.filter(([k])=> !(sections[k] && typeof sections[k] === 'object' && sections[k].editOnly));
-  const jump = shown.length > 1 ? `<nav class="fs-td-jump" aria-label="Abschnitte" style="--n:${shown.length}">${shown.map(([k, l, short, icon])=>
-    `<button type="button" data-act="fs-goto" data-target="td-${k}-${esc(id)}" aria-label="${l}">${fsIconHtml(icon)}<span>${short}</span></button>`).join('')}</nav>` : '';
-  return jump + present.map(([k])=> fsTdSection(k, id, sections[k])).join('');
+  // «Route und Lawinen» (Kurzfassung, Einzelheiten aufklappbar) vor den übrigen Angaben
+  const rlw = rcTour ? fsRlwHtml(rcTour) : '';
+  const folds = present.map(([k])=> fsTdSection(k, id, sections[k], null, fsTdSub(k, rcTour, htmlOf(sections[k])))).join('');
+  return rlw + (folds ? `<div class="fs-td-more-h">Weitere Angaben</div>` + folds : '');
+}
+// Kurzzeile unter dem Titel eines zugeklappten Abschnitts
+function fsTdSub(k, t, html){
+  const plain = v=> String(v || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&[a-z#0-9]+;/gi, '').replace(/\s+/g, ' ').trim();
+  const cut = v=> v.length > 70 ? v.slice(0, 68).replace(/\s+\S*$/, '') + ' …' : v;
+  if(k === 'orte' && t){
+    const np = (t.points || []).length, nr = typeof fsTourRoutes === 'function' ? fsTourRoutes(t).length : 0;
+    return [nr ? nr + (nr === 1 ? ' Route' : ' Routen') : '', np ? np + (np === 1 ? ' Punkt' : ' Punkte') : ''].filter(Boolean).join(' · ') || 'Karte und Punkte';
+  }
+  if(k === 'bedingungen') return 'Stunden, Bedingungen, Bulletin' + (t && typeof fsSnowStoryShow === 'function' && fsSnowStoryShow(t) ? ', Schneedecke' : '');
+  if(k === 'mehr') return 'Status, Nachtragen, Für unterwegs, Versionen';
+  if(k === 'erfahrungen' && t){ const n = (t.erfahrungen || []).length; return n ? n + (n === 1 ? ' Eintrag' : ' Einträge') : 'Noch keine Einträge'; }
+  return cut(plain(html));
 }
 // Sprungleiste: markiert den Abschnitt, in dem man gerade liest (beim Scrollen mitgeführt)
 function fsTdSpy(scroller){
@@ -25871,12 +25931,14 @@ document.addEventListener('click', (e)=>{
     if(document.documentElement.classList.contains('fs-ctx-map')){ fsSetSheetDetent('peek'); return; }
     const sec = document.getElementById('tour-map-section-' + id);
     if(!sec) return;
+    fsOpenUp(sec);
     sec.scrollIntoView({behavior:'smooth', block:'start'});
     const mapDiv = document.getElementById('map-tour-' + id);
     const showBtn = sec.querySelector('[data-act="show-map"]');
     if(mapDiv && !mapDiv.children.length && showBtn) showBtn.click();
   }else{
     const target = document.getElementById(el.getAttribute('data-target'));
+    if(target){ fsOpenUp(target); const d = target.querySelector(':scope > details'); if(d) d.open = true; }
     if(target) target.scrollIntoView({behavior:'smooth', block:'start'});
   }
 }, true); // Capture: Dialoge stoppen Klicks mit data-stop, bevor sie hier unten ankämen
