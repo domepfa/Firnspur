@@ -17332,6 +17332,21 @@ function fsLageSlf(t, day){
   const any = cc.r.cur || cc.r.next, ev = any && (any.evo || []).find(x=> x.date === D && x.level);
   return ev ? {level: ev.level, sub: ev.sub, color: ev.color, label: FS_LAGE_LVL[ev.level] || '', probs: [], outlook: true, txt: fsSlfLevelTxt(ev.level, ev.sub) + ' ' + (FS_LAGE_LVL[ev.level] || '')} : null;
 }
+// Aussagekräftigster Satz der Gefahrenbeschreibung: einer, der ein Lawinenproblem oder die Auslösung nennt,
+// nicht der allgemeine Vorspann («bezieht sich auf …»); sonst der erste Satz
+function fsSlfKeySentence(h){
+  let paras = [];
+  try{ const doc = new DOMParser().parseFromString(String(h || ''), 'text/html');
+    paras = [...doc.body.querySelectorAll('p, li')].map(e=> (e.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    if(!paras.length){ const tx = (doc.body.textContent || '').replace(/\s+/g, ' ').trim(); if(tx) paras = [tx]; } }catch(e){}
+  const sents = [].concat(...paras.map(p=> p.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) || [p])).map(x=> x.trim()).filter(x=> x.length > 15);
+  const generic = /bezieht sich|gilt für|Schneesportgelände|ausserhalb gesicherter/i;
+  const key = /Triebschnee|Neuschnee|Altschnee|Nassschnee|Gleitschnee|Schwachschicht|ausgelöst|auslösen/i;
+  const ks = sents.find(x=> key.test(x) && !generic.test(x)), first = sents.find(x=> !generic.test(x));
+  // kurze Schlagzeile («Weiterhin kritische Lawinensituation.») vor den Satz zur Auslösung setzen
+  let s = ks ? (first && first !== ks && first.length < 60 && sents.indexOf(first) < sents.indexOf(ks) ? first + ' ' + ks : ks) : first || sents[0] || '';
+  return s.length > 220 ? s.slice(0, 218).replace(/\s+\S*$/, '') + ' …' : s;
+}
 function fsLageProbTxt(pr){
   const asp = pr.aspects.length >= 8 ? 'alle Expositionen' : pr.aspects.map(x=> FS_SLF_ASPECTS[x] || x).join('/');
   return [pr.type, asp, pr.lower ? 'über ' + pr.lower + ' m' : pr.upper ? 'unter ' + pr.upper + ' m' : ''].filter(Boolean).join(' ');
@@ -17408,9 +17423,7 @@ function fsLageCardHtml(t, c, day, tabs, dayLbl){
     row('slf', badge, title, esc(sub));
     // Kurz-Bulletin: erster Satz der Gefahrenbeschreibung und was das für die Route heisst
     if(!sl.outlook){
-      let d1 = '';
-      try{ d1 = (new DOMParser().parseFromString(String(sl.descr), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim(); }catch(e){}
-      const m1 = d1.match(/^.{20,220}?[.!](?=\s|$)/); d1 = m1 ? m1[0] : d1.length > 200 ? d1.slice(0, 198).replace(/\s+\S*$/, '') + ' …' : d1;
+      const d1 = fsSlfKeySentence(sl.descr);
       const verd = sl.risk ? `<p class="fs-lage-verd is-${sl.risk}"><b>Deine Route: Lawinenrisiko ${esc(sl.riskTxt.toLowerCase())}.</b> ${esc(sl.why ? sl.why.charAt(0).toUpperCase() + sl.why.slice(1) + '.' : '')}</p>` : '';
       if(d1 || verd) rows.push(`<div class="fs-lage-bul">${d1 ? `<p>${esc(d1)}</p>` : ''}${verd}<button type="button" class="fs-lage-more" data-acc-go="slf">Ganzes Bulletin und Entwicklung${fsIconHtml('chevright')}</button></div>`);
     }
@@ -25804,8 +25817,9 @@ function fsTdBodyHtml(id, sections){
 }
 // Kurzzeile unter dem Titel eines zugeklappten Abschnitts
 function fsTdSub(k, t, html){
-  const plain = v=> String(v || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&[a-z#0-9]+;/gi, '').replace(/\s+/g, ' ').trim();
-  const cut = v=> v.length > 70 ? v.slice(0, 68).replace(/\s+\S*$/, '') + ' …' : v;
+  const plain = v=> String(v || '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<\/(span|li|p|div|a|button|h\d)>/gi, ' · ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&[a-z#0-9]+;/gi, '').replace(/\s+/g, ' ').trim();
+  const tidy = v=> v.replace(/(\s*·\s*)+/g, ' · ').replace(/^\s*·\s*|\s*·\s*$/g, '').trim();
+  const cut = v0=>{ const v = tidy(v0); return v.length > 70 ? v.slice(0, 68).replace(/\s+\S*$/, '') + ' …' : v; };
   if(k === 'orte' && t){
     const np = (t.points || []).length, nr = typeof fsTourRoutes === 'function' ? fsTourRoutes(t).length : 0;
     return [nr ? nr + (nr === 1 ? ' Route' : ' Routen') : '', np ? np + (np === 1 ? ' Punkt' : ' Punkte') : ''].filter(Boolean).join(' · ') || 'Karte und Punkte';
