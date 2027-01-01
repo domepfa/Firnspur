@@ -4112,3 +4112,25 @@ html.fs-dark .fs-snap-chip{ background:var(--paper-2); color:var(--ink); }
 .fs-passt-c{ font-size:11.5px; font-weight:700; padding:3px 7px; border-radius:7px; background:var(--line-soft); color:var(--ink-soft); }
 .fs-passt-c.is-firn{ background:var(--ice-light); color:var(--accent-ink); }
 .fs-passt-more{ display:block; width:100%; min-height:44px; border:0; background:none; font:inherit; font-weight:700; color:var(--ice-deep); cursor:pointer; }
+/* Tour: zugeklappte Abschnitte, «Route und Lawinen», Kurz-Bulletin in der Lage */
+.fs-td-more-h{ margin:22px 2px 2px; font-size:11.5px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-soft); }
+.fs-td-sec.fs-td-fold{ padding-top:0; margin-top:0; border-top:none; }
+.fs-td-fold > .fs-acc{ border:0; border-top:1px solid var(--line); border-radius:0; margin:0; background:none; }
+.fs-td-fold:last-child > .fs-acc{ border-bottom:1px solid var(--line); }
+.fs-td-fold > .fs-acc > summary{ padding:12px 2px; min-height:60px; }
+.fs-td-fold > .fs-acc > summary .tx b{ font-size:16px; }
+.fs-td-fold > .fs-acc > .fs-acc-body{ border-top:0; padding:0 0 16px; }
+.fs-td-fold > .fs-acc > .fs-acc-body > .detail-section > h4:first-child{ display:block; }
+.fs-rlw{ border:1px solid var(--line); border-radius:16px; padding:12px 14px 4px; margin:14px 0; }
+.fs-rlw-h{ margin:0 0 6px; font-size:12px; font-weight:800; letter-spacing:.07em; text-transform:uppercase; color:var(--ink-soft); }
+.fs-rlw-list{ margin:0 0 6px; padding-left:20px; font-size:14.5px; line-height:1.45; }
+.fs-rlw-list li{ margin:2px 0; }
+.fs-rlw-which{ margin:0 0 4px; font-size:12.5px; color:var(--ink-soft); }
+.fs-rlw .fs-stb-read{ margin:2px 0 6px; }
+.fs-rlw > .fs-acc{ margin:6px -14px 0; border:0; border-top:1px solid var(--line); border-radius:0 0 16px 16px; }
+.fs-lage-bul{ padding:8px 12px 10px; border-top:1px dashed var(--line); font-size:13.5px; line-height:1.45; }
+.fs-lage-bul > p{ margin:0 0 8px; color:var(--ink); }
+.fs-lage-verd{ padding:8px 10px; border-radius:10px; background:var(--cream); border-left:4px solid var(--risk-na); }
+.fs-lage-verd.is-lo{ border-left-color:var(--risk-lo); } .fs-lage-verd.is-mid{ border-left-color:var(--risk-mid); } .fs-lage-verd.is-hi{ border-left-color:var(--risk-hi); }
+.fs-lage-more{ display:flex; align-items:center; gap:4px; min-height:44px; padding:0; border:0; background:none; font:inherit; font-size:13.5px; font-weight:800; color:var(--accent-ink); cursor:pointer; }
+.fs-lage-more > .fs-icon, .fs-lage-more > svg{ width:16px; height:16px; }
